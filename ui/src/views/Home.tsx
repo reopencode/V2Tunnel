@@ -86,7 +86,7 @@ export default function Home(props: Props) {
         </div>
         {props.proxy && (
           <div className="via">
-            via HTTP proxy {props.proxy.host}:{props.proxy.port}
+            via HTTP proxy {props.proxy.name || `${props.proxy.host}:${props.proxy.port}`}
           </div>
         )}
       </section>

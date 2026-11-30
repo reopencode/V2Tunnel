@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Profile } from "../api";
 import { groupLabel, pingClass } from "../format";
 
@@ -13,32 +13,70 @@ interface Props {
   onImport: () => void;
 }
 
+type Sort = "default" | "ping" | "name";
+
+function usePersisted<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(() => {
+    const raw = localStorage.getItem(key);
+    return raw === null ? initial : (JSON.parse(raw) as T);
+  });
+  const set = (v: T) => {
+    localStorage.setItem(key, JSON.stringify(v));
+    setValue(v);
+  };
+  return [value, set];
+}
+
 export default function Locations(props: Props) {
   const [filter, setFilter] = useState("");
   const [pinging, setPinging] = useState(false);
-
-  const groups = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    const map = new Map<string, Profile[]>();
-    for (const p of props.profiles) {
-      if (q && !p.name.toLowerCase().includes(q) && !p.server.toLowerCase().includes(q)) continue;
-      const key = p.group ?? "";
-      map.set(key, [...(map.get(key) ?? []), p]);
-    }
-    return [...map.entries()];
-  }, [props.profiles, filter]);
+  const [sort, setSort] = usePersisted<Sort>("locations.sort", "ping");
+  const [reachableOnly, setReachableOnly] = usePersisted("locations.reachableOnly", true);
+  const { pings, profiles, onPing } = props;
+  const pinged = Object.keys(pings).length > 0;
 
   const ping = async () => {
     setPinging(true);
-    await props.onPing();
+    await onPing();
     setPinging(false);
   };
+
+  useEffect(() => {
+    if (!pinged && profiles.length > 0) ping();
+    // Only on open: re-pinging is manual.
+  }, []);
+
+  const { groups, shown } = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    const visible = profiles.filter((p) => {
+      if (q && !p.name.toLowerCase().includes(q) && !p.server.toLowerCase().includes(q)) return false;
+      // Hide servers that timed out, but never the one in use.
+      if (reachableOnly && p.id !== props.activeId && p.id in pings && pings[p.id] === null) return false;
+      return true;
+    });
+
+    const latency = (p: Profile) => pings[p.id] ?? Number.POSITIVE_INFINITY;
+    if (sort === "ping") visible.sort((a, b) => latency(a) - latency(b));
+    if (sort === "name") visible.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
+    const map = new Map<string, Profile[]>();
+    for (const p of visible) {
+      const key = p.group ?? "";
+      map.set(key, [...(map.get(key) ?? []), p]);
+    }
+    return { groups: [...map.entries()], shown: visible.length };
+  }, [profiles, pings, filter, sort, reachableOnly, props.activeId]);
 
   return (
     <div className="locations">
       <div className="toolbar">
         <input placeholder="Search" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <button onClick={ping} disabled={pinging || props.profiles.length === 0}>
+        <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
+          <option value="ping">Fastest</option>
+          <option value="name">Name</option>
+          <option value="default">Added</option>
+        </select>
+        <button onClick={ping} disabled={pinging || profiles.length === 0}>
           {pinging ? "..." : "Ping"}
         </button>
         <button className="primary" onClick={props.onImport}>
@@ -46,7 +84,22 @@ export default function Locations(props: Props) {
         </button>
       </div>
 
-      {props.profiles.length === 0 && <p className="hint">No servers yet. Use + to add v2ray links.</p>}
+      {profiles.length > 0 && (
+        <div className="filter-row">
+          <label>
+            <input type="checkbox" checked={reachableOnly} onChange={(e) => setReachableOnly(e.target.checked)} />
+            Reachable only
+          </label>
+          <span>
+            {pinging ? "Pinging..." : `${shown} of ${profiles.length}`}
+          </span>
+        </div>
+      )}
+
+      {profiles.length === 0 && <p className="hint">No servers yet. Use + to add v2ray links.</p>}
+      {profiles.length > 0 && shown === 0 && !pinging && (
+        <p className="hint">No servers match. Try Ping again or turn off "Reachable only".</p>
+      )}
 
       {groups.map(([group, items]) => (
         <section key={group} className="group">
@@ -55,8 +108,9 @@ export default function Locations(props: Props) {
             <button
               className="link"
               onClick={() => {
-                if (confirm(`Remove ${items.length} server(s) from "${groupLabel(group || null)}"?`)) {
-                  props.onDelete(items.map((p) => p.id));
+                const all = profiles.filter((p) => (p.group ?? "") === group);
+                if (confirm(`Remove all ${all.length} server(s) from "${groupLabel(group || null)}"?`)) {
+                  props.onDelete(all.map((p) => p.id));
                 }
               }}
             >
@@ -77,8 +131,8 @@ export default function Locations(props: Props) {
                     {p.protocol.type} · {p.transport.type}
                   </span>
                 </button>
-                <span className={`ping ${pingClass(props.pings[p.id])}`}>
-                  {p.id in props.pings ? (props.pings[p.id] === null ? "timeout" : `${props.pings[p.id]} ms`) : ""}
+                <span className={`ping ${pingClass(pings[p.id])}`}>
+                  {p.id in pings ? (pings[p.id] === null ? "timeout" : `${pings[p.id]} ms`) : ""}
                 </span>
                 <button className="del" onClick={() => props.onDelete([p.id])} aria-label="Delete">
                   ×

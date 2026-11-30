@@ -415,6 +415,70 @@ main {
 .port {
   width: 90px;
 }
+.proxy-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.proxy-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.proxy-list li:last-child {
+  border-bottom: none;
+}
+.proxy-list li.on {
+  background: var(--panel-2);
+}
+.pick {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  min-width: 0;
+}
+.pick input {
+  width: auto;
+  accent-color: var(--accent);
+}
+.pick strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toolbar select {
+  width: auto;
+  padding: 8px 6px;
+}
+.filter-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.filter-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.filter-row input {
+  width: auto;
+  accent-color: var(--accent);
+}
 .logs {
   height: 360px;
   overflow: auto;

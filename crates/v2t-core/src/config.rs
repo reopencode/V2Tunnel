@@ -427,6 +427,7 @@ mod tests {
                 port: 3128,
                 username: Some("user".into()),
                 password: Some("pw".into()),
+                ..UpstreamProxy::default()
             }),
             dns_server: "tls://dns.google".into(),
             bypass_lan: false,
@@ -447,8 +448,7 @@ mod tests {
             upstream_proxy: Some(UpstreamProxy {
                 host: "p".into(),
                 port: 8080,
-                username: None,
-                password: None,
+                ..UpstreamProxy::default()
             }),
             ..Settings::default()
         };

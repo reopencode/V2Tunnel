@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type LogLine, type Settings } from "../api";
+import { api, type LogLine, type Settings, type UpstreamProxy } from "../api";
 
 type Tab = "general" | "connection" | "proxy" | "logs";
 
@@ -106,28 +106,54 @@ function ConnectionTab({ settings, save }: { settings: Settings; save: (s: Setti
   );
 }
 
+function newId(): string {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+function proxyLabel(p: UpstreamProxy): string {
+  return p.name.trim() || `${p.host}:${p.port}`;
+}
+
 function ProxyTab({ settings, save }: { settings: Settings; save: (s: Settings) => Promise<void> }) {
-  const current = settings.upstream_proxy;
-  const [enabled, setEnabled] = useState(current !== null);
-  const [host, setHost] = useState(current?.host ?? "");
-  const [port, setPort] = useState(current?.port?.toString() ?? "");
-  const [username, setUsername] = useState(current?.username ?? "");
-  const [password, setPassword] = useState(current?.password ?? "");
-  const [saved, setSaved] = useState(false);
+  // Settings from before saved proxies existed may only have an active proxy.
+  const active = settings.upstream_proxy && {
+    ...settings.upstream_proxy,
+    id: settings.upstream_proxy.id || "current",
+  };
+  const proxies =
+    active && !settings.saved_proxies.some((p) => p.id === active.id)
+      ? [active, ...settings.saved_proxies]
+      : settings.saved_proxies;
+  const activeId = active?.id ?? null;
 
-  const portNum = Number(port);
-  const valid = !enabled || (host.trim() !== "" && Number.isInteger(portNum) && portNum > 0 && portNum < 65536);
+  const [editing, setEditing] = useState<UpstreamProxy | null>(null);
 
-  const apply = async () => {
+  const select = (id: string | null) =>
+    save({ ...settings, saved_proxies: proxies, upstream_proxy: proxies.find((p) => p.id === id) ?? null });
+
+  const remove = (p: UpstreamProxy) => {
+    if (!confirm(`Remove proxy "${proxyLabel(p)}"?`)) return;
+    save({
+      ...settings,
+      saved_proxies: proxies.filter((x) => x.id !== p.id),
+      upstream_proxy: activeId === p.id ? null : active,
+    });
+  };
+
+  const commit = async (p: UpstreamProxy) => {
+    const exists = proxies.some((x) => x.id === p.id);
     await save({
       ...settings,
-      upstream_proxy: enabled
-        ? { host: host.trim(), port: portNum, username: username || null, password: password || null }
-        : null,
+      saved_proxies: exists ? proxies.map((x) => (x.id === p.id ? p : x)) : [...proxies, p],
+      // Editing the selected proxy must also update the copy used for connecting.
+      upstream_proxy: activeId === p.id ? p : active,
     });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1500);
+    setEditing(null);
   };
+
+  if (editing) {
+    return <ProxyForm proxy={editing} onSave={commit} onCancel={() => setEditing(null)} />;
+  }
 
   return (
     <div className="panel">
@@ -135,39 +161,102 @@ function ProxyTab({ settings, save }: { settings: Settings; save: (s: Settings) 
         Reach your v2ray server through an HTTP proxy, for networks that only allow traffic through a proxy.
         QUIC-based servers (Hysteria2) can't be used this way.
       </p>
-      <label className="field">
-        Proxy type
-        <select value={enabled ? "http" : "none"} onChange={(e) => setEnabled(e.target.value === "http")}>
-          <option value="none">None</option>
-          <option value="http">HTTP</option>
-        </select>
-      </label>
-      {enabled && (
-        <>
-          <div className="row2">
-            <label className="field grow">
-              Address
-              <input placeholder="192.168.1.10" value={host} onChange={(e) => setHost(e.target.value)} />
-            </label>
-            <label className="field port">
-              Port
-              <input placeholder="3128" inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} />
-            </label>
-          </div>
-          <label className="field">
-            Username <small>optional</small>
-            <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
+      <ul className="proxy-list">
+        <li className={activeId === null ? "on" : ""}>
+          <label className="pick">
+            <input type="radio" name="proxy" checked={activeId === null} onChange={() => select(null)} />
+            <span>
+              <strong>No proxy</strong>
+              <small>Connect to servers directly</small>
+            </span>
           </label>
-          <label className="field">
-            Password <small>optional</small>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
-          </label>
-        </>
-      )}
-      <button className="primary" disabled={!valid} onClick={apply}>
-        {saved ? "Saved" : "Save"}
+        </li>
+        {proxies.map((p) => (
+          <li key={p.id} className={activeId === p.id ? "on" : ""}>
+            <label className="pick">
+              <input type="radio" name="proxy" checked={activeId === p.id} onChange={() => select(p.id)} />
+              <span>
+                <strong>{proxyLabel(p)}</strong>
+                <small>
+                  HTTP · {p.host}:{p.port}
+                  {p.username ? ` · ${p.username}` : ""}
+                </small>
+              </span>
+            </label>
+            <button className="link" onClick={() => setEditing(p)}>
+              edit
+            </button>
+            <button className="del" onClick={() => remove(p)} aria-label="Remove proxy">
+              ×
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button
+        onClick={() =>
+          setEditing({ id: newId(), name: "", host: "", port: 0, username: null, password: null })
+        }
+      >
+        + Add HTTP proxy
       </button>
       <p className="hint">Changes apply on the next connect.</p>
+    </div>
+  );
+}
+
+function ProxyForm(props: { proxy: UpstreamProxy; onSave: (p: UpstreamProxy) => Promise<void>; onCancel: () => void }) {
+  const p = props.proxy;
+  const [name, setName] = useState(p.name);
+  const [host, setHost] = useState(p.host);
+  const [port, setPort] = useState(p.port ? p.port.toString() : "");
+  const [username, setUsername] = useState(p.username ?? "");
+  const [password, setPassword] = useState(p.password ?? "");
+
+  const portNum = Number(port);
+  const valid = host.trim() !== "" && Number.isInteger(portNum) && portNum > 0 && portNum < 65536;
+
+  const submit = () =>
+    props.onSave({
+      id: p.id,
+      name: name.trim(),
+      host: host.trim(),
+      port: portNum,
+      username: username || null,
+      password: password || null,
+    });
+
+  return (
+    <div className="panel">
+      <label className="field">
+        Name <small>optional</small>
+        <input placeholder="Office proxy" value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <div className="row2">
+        <label className="field grow">
+          Address
+          <input placeholder="192.168.1.10" value={host} onChange={(e) => setHost(e.target.value)} />
+        </label>
+        <label className="field port">
+          Port
+          <input placeholder="3128" inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} />
+        </label>
+      </div>
+      <label className="field">
+        Username <small>optional</small>
+        <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
+      </label>
+      <label className="field">
+        Password <small>optional</small>
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
+      </label>
+      <div className="row2">
+        <button className="grow" onClick={props.onCancel}>
+          Cancel
+        </button>
+        <button className="primary grow" disabled={!valid} onClick={submit}>
+          Save
+        </button>
+      </div>
     </div>
   );
 }

@@ -24,6 +24,8 @@ export interface Profile {
 }
 
 export interface UpstreamProxy {
+  id: string;
+  name: string;
   host: string;
   port: number;
   username: string | null;
@@ -32,6 +34,7 @@ export interface UpstreamProxy {
 
 export interface Settings {
   upstream_proxy: UpstreamProxy | null;
+  saved_proxies: UpstreamProxy[];
   dns_server: string;
   bypass_lan: boolean;
   kill_switch: boolean;

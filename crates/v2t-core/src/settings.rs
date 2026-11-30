@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct Settings {
     /// Windscribe-style "Proxy Settings": dial the server through this HTTP proxy.
+    /// A copy of the selected entry from `saved_proxies`, or `None` for direct.
     pub upstream_proxy: Option<UpstreamProxy>,
+    pub saved_proxies: Vec<UpstreamProxy>,
     /// `https://host/path`, `tls://host`, `tcp://host` or a bare IP (plain UDP).
     pub dns_server: String,
     pub bypass_lan: bool,
@@ -18,6 +20,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             upstream_proxy: None,
+            saved_proxies: Vec::new(),
             dns_server: "https://1.1.1.1/dns-query".into(),
             bypass_lan: true,
             kill_switch: false,
@@ -28,8 +31,12 @@ impl Default for Settings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct UpstreamProxy {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
     pub host: String,
     pub port: u16,
     #[serde(default)]

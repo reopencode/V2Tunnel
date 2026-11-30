@@ -12,6 +12,10 @@ const profiles: Profile[] = [
 
 let settings: Settings = {
   upstream_proxy: null,
+  saved_proxies: [
+    { id: "a", name: "Office", host: "10.0.0.8", port: 3128, username: null, password: null },
+    { id: "b", name: "", host: "proxy.example.net", port: 8080, username: "me", password: "pw" },
+  ],
   dns_server: "https://1.1.1.1/dns-query",
   bypass_lan: true,
   kill_switch: false,
