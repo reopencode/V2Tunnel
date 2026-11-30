@@ -28,6 +28,24 @@ pub enum Request {
     Ping {
         targets: Vec<PingTarget>,
     },
+    /// HTTP request through each server (and the upstream proxy, if set).
+    RealDelay {
+        profiles: Vec<Profile>,
+        settings: Box<Settings>,
+    },
+    /// Download throughput through one server.
+    SpeedTest {
+        profile: Box<Profile>,
+        settings: Box<Settings>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TestResult {
+    pub id: String,
+    pub delay_ms: Option<u32>,
+    pub mbps: Option<f64>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,6 +63,7 @@ pub enum Response {
     Status(Status),
     Logs { lines: Vec<LogLine> },
     Ping { results: Vec<PingResult> },
+    Tests { results: Vec<TestResult> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

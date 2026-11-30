@@ -304,18 +304,37 @@ main {
   text-overflow: ellipsis;
   max-width: 100%;
 }
-.ping {
-  font-size: 12px;
+.stats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 11px;
+  line-height: 1.35;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
+  white-space: nowrap;
 }
-.ping.good {
+.stats .good {
   color: var(--accent);
 }
-.ping.ok {
+.stats .ok {
   color: var(--warn);
 }
-.ping.bad {
+.stats .bad {
+  color: var(--danger);
+}
+.test-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.test-row button {
+  padding: 6px 4px;
+  font-size: 12px;
+}
+button.danger {
+  border-color: var(--danger);
   color: var(--danger);
 }
 .del {

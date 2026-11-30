@@ -129,6 +129,8 @@ fn main() {
             commands::status,
             commands::logs,
             commands::ping_all,
+            commands::real_delay,
+            commands::speed_test,
             commands::traffic,
             commands::public_ip,
         ])

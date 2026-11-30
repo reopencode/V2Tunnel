@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tauri::State;
-use v2t_core::ipc::{LogLine, PingResult, PingTarget, Request, Response, Status};
+use v2t_core::ipc::{LogLine, PingResult, PingTarget, Request, Response, Status, TestResult};
 use v2t_core::{parse_subscription, Profile, Settings};
 
 use crate::daemon;
@@ -178,6 +178,42 @@ pub async fn ping_all(store: State<'_, AppStore>) -> Result<Vec<PingResult>, Str
         .collect();
     match daemon::call(&Request::Ping { targets }).await? {
         Response::Ping { results } => Ok(results),
+        other => Err(format!("unexpected daemon reply: {other:?}")),
+    }
+}
+
+#[tauri::command]
+pub async fn real_delay(store: State<'_, AppStore>, ids: Vec<String>) -> Result<Vec<TestResult>, String> {
+    let (profiles, settings) = {
+        let store = store.lock().unwrap();
+        let profiles = store.profiles.iter().filter(|p| ids.contains(&p.id)).cloned().collect();
+        (profiles, store.settings.clone())
+    };
+    match daemon::call(&Request::RealDelay {
+        profiles,
+        settings: Box::new(settings),
+    })
+    .await?
+    {
+        Response::Tests { results } => Ok(results),
+        other => Err(format!("unexpected daemon reply: {other:?}")),
+    }
+}
+
+#[tauri::command]
+pub async fn speed_test(store: State<'_, AppStore>, id: String) -> Result<TestResult, String> {
+    let (profile, settings) = {
+        let store = store.lock().unwrap();
+        let profile = store.profile(&id).cloned().ok_or("profile not found")?;
+        (profile, store.settings.clone())
+    };
+    match daemon::call(&Request::SpeedTest {
+        profile: Box::new(profile),
+        settings: Box::new(settings),
+    })
+    .await?
+    {
+        Response::Tests { mut results } if !results.is_empty() => Ok(results.remove(0)),
         other => Err(format!("unexpected daemon reply: {other:?}")),
     }
 }

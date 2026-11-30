@@ -3,6 +3,7 @@
 
 mod killswitch;
 mod ping;
+mod speedtest;
 mod tunnel;
 
 use std::os::unix::fs::PermissionsExt;
@@ -16,6 +17,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{signal, SignalKind};
 use v2t_core::ipc::{socket_path, Request, Response};
 
+use speedtest::Tester;
 use tunnel::{Paths, Tunnel};
 
 const DEFAULT_SING_BOX: &str = "/usr/lib/v2tunnel/sing-box";
@@ -47,8 +49,16 @@ fn bind_socket(path: &Path, group: &str) -> Result<UnixListener> {
     Ok(listener)
 }
 
-async fn handle(tunnel: &Arc<Tunnel>, req: Request) -> Response {
+async fn handle(tunnel: &Arc<Tunnel>, tester: &Tester, req: Request) -> Response {
     match req {
+        Request::RealDelay { profiles, settings } => match tester.real_delay(profiles, *settings).await {
+            Ok(results) => Response::Tests { results },
+            Err(e) => Response::Error { message: format!("{e:#}") },
+        },
+        Request::SpeedTest { profile, settings } => match tester.speed(*profile, *settings).await {
+            Ok(r) => Response::Tests { results: vec![r] },
+            Err(e) => Response::Error { message: format!("{e:#}") },
+        },
         Request::Connect { profile, settings } => match tunnel.connect(*profile, *settings).await {
             Ok(()) => Response::Status(tunnel.status().await),
             Err(e) => Response::Error { message: format!("{e:#}") },
@@ -63,7 +73,7 @@ async fn handle(tunnel: &Arc<Tunnel>, req: Request) -> Response {
     }
 }
 
-async fn serve_client(tunnel: Arc<Tunnel>, stream: UnixStream) -> Result<()> {
+async fn serve_client(tunnel: Arc<Tunnel>, tester: Tester, stream: UnixStream) -> Result<()> {
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
     let mut line = String::new();
@@ -74,7 +84,7 @@ async fn serve_client(tunnel: Arc<Tunnel>, stream: UnixStream) -> Result<()> {
             return Ok(());
         }
         let response = match serde_json::from_str::<Request>(line.trim()) {
-            Ok(req) => handle(&tunnel, req).await,
+            Ok(req) => handle(&tunnel, &tester, req).await,
             Err(e) => Response::Error { message: format!("bad request: {e}") },
         };
         let mut out = serde_json::to_vec(&response)?;
@@ -87,9 +97,13 @@ async fn serve_client(tunnel: Arc<Tunnel>, stream: UnixStream) -> Result<()> {
 async fn main() -> Result<()> {
     let socket = PathBuf::from(socket_path());
     let group = env_or("V2T_GROUP", DEFAULT_GROUP);
-    let tunnel = Tunnel::new(Paths {
+    let tester = Tester {
         sing_box: env_or("V2T_SINGBOX", DEFAULT_SING_BOX).into(),
         state_dir: env_or("V2T_STATE_DIR", DEFAULT_STATE_DIR).into(),
+    };
+    let tunnel = Tunnel::new(Paths {
+        sing_box: tester.sing_box.clone(),
+        state_dir: tester.state_dir.clone(),
     });
 
     // A previous crash may have left the kill switch installed.
@@ -105,8 +119,9 @@ async fn main() -> Result<()> {
             accepted = listener.accept() => {
                 let (stream, _) = accepted?;
                 let tunnel = tunnel.clone();
+                let tester = tester.clone();
                 tokio::spawn(async move {
-                    if let Err(e) = serve_client(tunnel, stream).await {
+                    if let Err(e) = serve_client(tunnel, tester, stream).await {
                         eprintln!("client error: {e:#}");
                     }
                 });

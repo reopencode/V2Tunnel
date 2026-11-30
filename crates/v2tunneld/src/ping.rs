@@ -31,7 +31,7 @@ async fn ping_one(target: PingTarget, iface: Option<String>) -> PingResult {
     let ms = async {
         let addr: SocketAddr = lookup_host((target.host.as_str(), target.port)).await.ok()?.next()?;
         let socket = if addr.is_ipv4() { TcpSocket::new_v4() } else { TcpSocket::new_v6() }.ok()?;
-        if let Some(iface) = &iface {
+        if let Some(iface) = iface.as_ref().filter(|_| !addr.ip().is_loopback()) {
             // Needs CAP_NET_RAW; without it we fall back to the routed path.
             let _ = socket.bind_device(Some(iface.as_bytes()));
         }

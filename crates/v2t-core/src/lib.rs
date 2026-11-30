@@ -8,7 +8,7 @@ pub mod links;
 pub mod profile;
 pub mod settings;
 
-pub use config::{build_config, BuildOptions, TUN_INTERFACE};
+pub use config::{build_config, build_test_config, BuildOptions, TUN_INTERFACE};
 pub use error::{Error, Result};
 pub use links::{parse_link, parse_subscription};
 pub use profile::{Profile, Protocol, Tls, Transport};

@@ -83,6 +83,20 @@ export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> =
       case "ping_all":
         await sleep(400);
         return profiles.map((p, i) => ({ id: p.id, ms: i === 4 ? null : 40 + i * 37 }));
+      case "real_delay":
+        await sleep(700);
+        return (args.ids as string[]).map((id) =>
+          id === "2"
+            ? { id, delay_ms: null, mbps: null, error: "server did not relay traffic (wrong credentials, blocked, or down)" }
+            : { id, delay_ms: 150 + Number(id) * 90, mbps: null, error: null },
+        );
+      case "speed_test": {
+        await sleep(900);
+        const id = args.id as string;
+        return id === "2"
+          ? { id, delay_ms: null, mbps: null, error: "server did not relay traffic" }
+          : { id, delay_ms: 150 + Number(id) * 90, mbps: Math.round((60 / Number(id)) * 10) / 10, error: null };
+      }
       case "logs":
         return (args.after as number) === 0 ? [{ seq: 1, text: "INFO sing-box started (0.21s)" }] : [];
       case "import_links":

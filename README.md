@@ -19,8 +19,16 @@ TUN mode. Apps need no proxy settings: TCP, UDP and DNS all go through the tunne
   username and password), then pick, edit or remove them. The v2ray connection
   is dialed through the selected proxy, for networks that only allow traffic
   through a proxy.
-- **Locations**: servers grouped by subscription, with a TCP ping test, a
-  "Reachable only" filter, and sorting by fastest, name or import order.
+- **Locations**: servers grouped by subscription, with three tests, a
+  "Reachable only" filter, and sorting by ping, real delay, speed, name or
+  import order:
+  - **Ping**: TCP connect time to the server. It is fast, but it only shows
+    that the port is open.
+  - **Real delay**: an HTTP request sent *through* each server (and through the
+    HTTP proxy, if one is selected). It shows whether the server really carries
+    traffic.
+  - **Speed**: a download through each listed server, one at a time. You can
+    stop it partway.
 - **Firewall (kill switch)**: if the tunnel drops, all traffic is blocked
   until it reconnects or you disconnect. The tunnel retries automatically.
 - **Live status**: public IP, connection time, and download/upload speed.
@@ -92,8 +100,9 @@ run `sudo apt remove v2-tunnel`.
 
 1. **Add servers**: click the location card on the main screen (or **+** in
    Locations). Paste share links, one per line, or enter a subscription URL.
-2. **Pick a location**: the Locations list pings servers when it opens. Click a
-   server to connect to it.
+2. **Pick a location**: the Locations list pings servers when it opens. Press
+   **Real delay** (or **Speed**) to find servers that actually work, then sort
+   by that column. Click a server to connect to it.
 3. **Connect or disconnect**: press the big round button. The main screen shows
    the state, your public IP, uptime and current speeds.
 4. **Use an HTTP proxy (optional)**: go to **Preferences → Proxy Settings**,
@@ -164,6 +173,12 @@ sudo systemctl restart v2tunneld
 ```
 
 `ls -l /run/v2tunnel.sock` should show `srw-rw---- root v2tunnel`.
+
+**Ping is fine but websites don't load**: ping only opens a TCP connection to
+the server. Run **Real delay** on that server. If it fails ("server did not
+relay traffic"), the server is reachable but won't carry traffic. Common causes
+are a wrong UUID or password, an expired account, wrong Reality or TLS
+settings, or a blocked server. Pick a server that passes Real delay and Speed.
 
 **Connection fails**: open **Preferences → Logs**. The last sing-box lines usually
 name the problem (bad credentials, unreachable server, proxy refused the

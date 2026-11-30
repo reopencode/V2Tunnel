@@ -48,6 +48,22 @@ export interface ImportReport {
   errors: string[];
 }
 
+export interface TestResult {
+  id: string;
+  delay_ms: number | null;
+  mbps: number | null;
+  error: string | null;
+}
+
+/** Latest results per server. `undefined` = not tested, `null` = failed. */
+export interface TestInfo {
+  ping?: number | null;
+  delay?: number | null;
+  delayError?: string | null;
+  mbps?: number | null;
+  speedError?: string | null;
+}
+
 export interface LogLine {
   seq: number;
   text: string;
@@ -76,6 +92,8 @@ export const api = {
   status: () => invoke<Status>("status"),
   logs: (after: number) => invoke<LogLine[]>("logs", { after }),
   pingAll: () => invoke<{ id: string; ms: number | null }[]>("ping_all"),
+  realDelay: (ids: string[]) => invoke<TestResult[]>("real_delay", { ids }),
+  speedTest: (id: string) => invoke<TestResult>("speed_test", { id }),
   traffic: () => invoke<{ up_total: number; down_total: number } | null>("traffic"),
   publicIp: () => invoke<string>("public_ip"),
 };

@@ -20,22 +20,25 @@ pub struct BuildOptions {
     pub log_level: Option<String>,
 }
 
-pub fn build_config(profile: &Profile, settings: &Settings, opts: &BuildOptions) -> Result<Value> {
+/// Outbound for `profile`, chained through the upstream HTTP proxy when one is set.
+fn proxied_outbound(profile: &Profile, settings: &Settings, tag: &str) -> Result<Value> {
     if settings.upstream_proxy.is_some() && profile.protocol.is_udp_based() {
         return Err(Error::Unsupported(format!(
             "{} uses QUIC and cannot be dialed through an HTTP proxy",
             profile.protocol.kind()
         )));
     }
+    let mut o = outbound(profile, tag)?;
+    if settings.upstream_proxy.is_some() {
+        o.insert("detour".into(), json!(UPSTREAM_TAG));
+    }
+    Ok(Value::Object(o))
+}
 
-    let mut proxy = outbound(profile)?;
-    let mut outbounds = Vec::new();
+pub fn build_config(profile: &Profile, settings: &Settings, opts: &BuildOptions) -> Result<Value> {
+    let mut outbounds = vec![proxied_outbound(profile, settings, PROXY_TAG)?];
     if let Some(up) = &settings.upstream_proxy {
-        proxy.insert("detour".into(), json!(UPSTREAM_TAG));
-        outbounds.push(Value::Object(proxy));
         outbounds.push(upstream_outbound(up)?);
-    } else {
-        outbounds.push(Value::Object(proxy));
     }
     outbounds.push(json!({ "type": "direct", "tag": DIRECT_TAG }));
 
@@ -170,10 +173,58 @@ fn upstream_outbound(up: &UpstreamProxy) -> Result<Value> {
     Ok(Value::Object(o))
 }
 
-fn outbound(p: &Profile) -> Result<Map<String, Value>> {
+/// Config for measuring servers without the TUN: each profile gets its own
+/// HTTP/SOCKS listener on `127.0.0.1:<port>` routed to that profile's outbound.
+/// Profiles that can't be expressed are returned as `(id, error)` instead.
+pub fn build_test_config(
+    entries: &[(u16, &Profile)],
+    settings: &Settings,
+) -> Result<(Value, Vec<(String, String)>)> {
+    let mut inbounds = Vec::new();
+    let mut outbounds = Vec::new();
+    let mut rules = Vec::new();
+    let mut failed = Vec::new();
+
+    for (i, (port, profile)) in entries.iter().enumerate() {
+        let (in_tag, out_tag) = (format!("in-{i}"), format!("out-{i}"));
+        match proxied_outbound(profile, settings, &out_tag) {
+            Ok(o) => {
+                outbounds.push(o);
+                inbounds.push(json!({
+                    "type": "mixed",
+                    "tag": in_tag,
+                    "listen": "127.0.0.1",
+                    "listen_port": port
+                }));
+                rules.push(json!({ "inbound": in_tag, "outbound": out_tag }));
+            }
+            Err(e) => failed.push((profile.id.clone(), e.to_string())),
+        }
+    }
+    if let Some(up) = &settings.upstream_proxy {
+        outbounds.push(upstream_outbound(up)?);
+    }
+    outbounds.push(json!({ "type": "direct", "tag": DIRECT_TAG }));
+
+    let config = json!({
+        "log": { "level": "warn", "timestamp": true },
+        "dns": { "servers": [{ "type": "local", "tag": "local" }] },
+        "inbounds": inbounds,
+        "outbounds": outbounds,
+        "route": {
+            "rules": rules,
+            "final": DIRECT_TAG,
+            "auto_detect_interface": true,
+            "default_domain_resolver": "local"
+        }
+    });
+    Ok((config, failed))
+}
+
+fn outbound(p: &Profile, tag: &str) -> Result<Map<String, Value>> {
     let mut o = Map::new();
     o.insert("type".into(), json!(p.protocol.kind()));
-    o.insert("tag".into(), json!(PROXY_TAG));
+    o.insert("tag".into(), json!(tag));
     o.insert("server".into(), json!(p.server));
     o.insert("server_port".into(), json!(p.port));
 
@@ -456,6 +507,40 @@ mod tests {
             build_config(&profile, &settings, &opts()),
             Err(Error::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn test_config_routes_each_listener_to_its_outbound() {
+        let profiles: Vec<Profile> = LINKS.iter().map(|(_, l)| parse_link(l).unwrap()).collect();
+        let entries: Vec<(u16, &Profile)> =
+            profiles.iter().enumerate().map(|(i, p)| (20000 + i as u16, p)).collect();
+        let (config, failed) = build_test_config(&entries, &Settings::default()).unwrap();
+        assert!(failed.is_empty());
+        assert_eq!(config["inbounds"].as_array().unwrap().len(), LINKS.len());
+        assert_eq!(config["inbounds"][2]["listen_port"], 20002);
+        assert_eq!(config["route"]["rules"][2], json!({"inbound": "in-2", "outbound": "out-2"}));
+        assert_eq!(config["outbounds"][2]["tag"], "out-2");
+        sing_box_check(&config);
+    }
+
+    #[test]
+    fn test_config_reports_quic_behind_proxy() {
+        let profiles: Vec<Profile> = LINKS.iter().map(|(_, l)| parse_link(l).unwrap()).collect();
+        let entries: Vec<(u16, &Profile)> =
+            profiles.iter().enumerate().map(|(i, p)| (20000 + i as u16, p)).collect();
+        let settings = Settings {
+            upstream_proxy: Some(UpstreamProxy {
+                host: "10.0.0.1".into(),
+                port: 3128,
+                ..UpstreamProxy::default()
+            }),
+            ..Settings::default()
+        };
+        let (config, failed) = build_test_config(&entries, &settings).unwrap();
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].0, profiles[4].id);
+        assert_eq!(config["outbounds"][0]["detour"], "upstream");
+        sing_box_check(&config);
     }
 
     #[test]

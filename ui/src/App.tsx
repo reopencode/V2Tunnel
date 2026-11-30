@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, onTunnelChanged, type Profile, type Settings, type Status } from "./api";
+import { api, onTunnelChanged, type Profile, type Settings, type Status, type TestInfo } from "./api";
 import Home from "./views/Home";
 import Locations from "./views/Locations";
 import SettingsView from "./views/Settings";
@@ -21,8 +21,17 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<Status>(IDLE);
   const [error, setError] = useState<string | null>(null);
-  const [pings, setPings] = useState<Record<string, number | null>>({});
+  const [tests, setTests] = useState<Record<string, TestInfo>>({});
+  const [speedProgress, setSpeedProgress] = useState<{ done: number; total: number } | null>(null);
+  const speedCancel = useRef(false);
   const busy = useRef(false);
+
+  const mergeTests = (patch: Record<string, Partial<TestInfo>>) =>
+    setTests((t) => {
+      const next = { ...t };
+      for (const [id, p] of Object.entries(patch)) next[id] = { ...next[id], ...p };
+      return next;
+    });
 
   const reload = useCallback(async () => {
     const s = await api.getState();
@@ -88,10 +97,37 @@ export default function App() {
   const pingAll = async () => {
     try {
       const results = await api.pingAll();
-      setPings(Object.fromEntries(results.map((r) => [r.id, r.ms])));
+      mergeTests(Object.fromEntries(results.map((r) => [r.id, { ping: r.ms }])));
     } catch (e) {
       setError(String(e));
     }
+  };
+
+  const realDelay = async (ids: string[]) => {
+    try {
+      const results = await api.realDelay(ids);
+      mergeTests(Object.fromEntries(results.map((r) => [r.id, { delay: r.delay_ms, delayError: r.error }])));
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  // One server at a time so the servers don't compete for bandwidth.
+  const speedTest = async (ids: string[]) => {
+    speedCancel.current = false;
+    setSpeedProgress({ done: 0, total: ids.length });
+    for (const [i, id] of ids.entries()) {
+      if (speedCancel.current) break;
+      try {
+        const r = await api.speedTest(id);
+        mergeTests({ [id]: { mbps: r.mbps, speedError: r.error, ...(r.delay_ms !== null && { delay: r.delay_ms }) } });
+      } catch (e) {
+        setError(String(e));
+        break;
+      }
+      setSpeedProgress({ done: i + 1, total: ids.length });
+    }
+    setSpeedProgress(null);
   };
 
   const saveSettings = async (next: Settings) => {
@@ -144,7 +180,8 @@ export default function App() {
         {view === "locations" && (
           <Locations
             profiles={profiles}
-            pings={pings}
+            tests={tests}
+            speedProgress={speedProgress}
             activeId={status.state === "disconnected" ? null : status.profile_id}
             selectedId={selected?.id ?? null}
             onSelect={(id) => {
@@ -152,6 +189,9 @@ export default function App() {
               connect(id);
             }}
             onPing={pingAll}
+            onRealDelay={realDelay}
+            onSpeedTest={speedTest}
+            onStopSpeedTest={() => (speedCancel.current = true)}
             onDelete={async (ids) => {
               await api.deleteProfiles(ids);
               reload();
