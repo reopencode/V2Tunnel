@@ -1,77 +1,201 @@
 # V2Tunnel
 
-A Windscribe-style desktop app for Linux that tunnels **all system traffic** through
-v2ray servers (VLESS, VMess, Trojan, Shadowsocks, Hysteria2) using
-[sing-box](https://github.com/SagerNet/sing-box) in TUN mode. Under
-Preferences, the **Proxy Settings** tab lets you reach the v2ray server through
-an upstream HTTP proxy.
+A Windscribe-style desktop app for Linux that tunnels **all system traffic**
+through v2ray servers, using [sing-box](https://github.com/SagerNet/sing-box) in
+TUN mode. Apps need no proxy settings: TCP, UDP and DNS all go through the tunnel.
+
+## Features
+
+- **System-wide tunnel**: a TUN interface (`v2t0`) with strict routing, so no
+  traffic or DNS bypasses the tunnel unless you allow it.
+- **Protocols**: VLESS (including Reality and XTLS Vision), VMess, Trojan,
+  Shadowsocks (including 2022 ciphers) and Hysteria2.
+- **Transports**: TCP, WebSocket (with early data), gRPC, HTTP/2 and
+  HTTPUpgrade, with TLS, uTLS fingerprints and Reality.
+- **Import**: paste share links (`vless://`, `vmess://`, `trojan://`, `ss://`,
+  `hysteria2://`, `hy2://`) or a subscription URL (plain or base64). Importing
+  the same URL again refreshes its servers.
+- **Proxy Settings**: save several upstream HTTP proxies (with optional
+  username and password), then pick, edit or remove them. The v2ray connection
+  is dialed through the selected proxy, for networks that only allow traffic
+  through a proxy.
+- **Locations**: servers grouped by subscription, with a TCP ping test, a
+  "Reachable only" filter, and sorting by fastest, name or import order.
+- **Firewall (kill switch)**: if the tunnel drops, all traffic is blocked
+  until it reconnects or you disconnect. The tunnel retries automatically.
+- **Live status**: public IP, connection time, and download/upload speed.
+- **Desktop integration**: tray icon (connect/disconnect, show, quit),
+  start on login, auto-connect to the last location, and live logs.
+
+Not supported: XHTTP and mKCP transports, Shadowsocks plugins, and other
+proxy formats such as Clash YAML subscriptions.
 
 ## How it works
 
-- `v2tunnel`: the Tauri GUI. It runs as your user and stores profiles in
-  `~/.config/v2tunnel/`.
-- `v2tunneld`: a small root daemon (systemd service). It generates the
-  sing-box config, runs sing-box, and manages the kill switch. The GUI talks to
-  it over `/run/v2tunnel.sock`, which only members of the `v2tunnel` group can
-  open.
-- `v2t-core`: share-link parsing and sing-box config generation, shared by both.
+```
+ V2Tunnel GUI (your user) ──/run/v2tunnel.sock──> v2tunneld (root, systemd)
+                                                    │ generates config, runs
+                                                    ▼
+          all apps ──> v2t0 (TUN) ──> sing-box ──> [HTTP proxy] ──> v2ray server
+```
+
+- `src-tauri/` + `ui/`: the GUI (Tauri 2 + React). It runs as your user and
+  stores profiles and settings in `~/.config/v2tunnel/`.
+- `crates/v2tunneld/`: the root daemon. It builds the sing-box config from the
+  selected profile and settings, runs and supervises sing-box, measures
+  latency, and manages the kill switch. Only root and members of the
+  `v2tunnel` group can open its socket.
+- `crates/v2t-core/`: share-link parsing, sing-box config generation, and the
+  messages exchanged between the GUI and the daemon.
+- `packaging/`: systemd unit, package scripts, and the pinned sing-box download.
 
 ## Build
 
-Prerequisites (Ubuntu 24.04):
+Requirements: Ubuntu 24.04 or similar, Rust (via [rustup](https://rustup.rs)),
+Node.js 20+ with [pnpm](https://pnpm.io), and these system packages:
 
 ```bash
-sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
-  build-essential curl file nftables
-# plus Rust (rustup) and Node.js with pnpm
+sudo apt install build-essential curl file nftables \
+  libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
 ```
 
-Build the `.deb`, which bundles the GUI, the daemon, sing-box and the systemd unit:
+Build the `.deb`, which contains the GUI, the daemon, sing-box and the systemd unit:
 
 ```bash
 pnpm --dir ui install
 pnpm --dir ui tauri build
+```
+
+The result is `target/release/bundle/deb/V2Tunnel_<version>_amd64.deb`. The build
+downloads the pinned sing-box release into `vendor/` and checks its SHA256 hash.
+
+## Install
+
+```bash
 sudo apt install ./target/release/bundle/deb/V2Tunnel_0.1.1_amd64.deb
 ```
 
-The package creates the `v2tunnel` group, adds the installing user to it, and
-starts `v2tunneld`. Log out and back in once so the group membership applies.
+The installer:
 
-To install only the daemon from a checkout (for example while developing the
-UI with `pnpm --dir ui tauri dev`):
+- installs `/usr/bin/v2tunnel` (GUI), `/usr/lib/v2tunnel/v2tunneld` (daemon) and
+  `/usr/lib/v2tunnel/sing-box`;
+- creates the `v2tunnel` group and adds the user who ran `sudo` to it;
+- enables and starts `v2tunneld.service`.
 
-```bash
-./packaging/install-dev.sh
-```
+**Log out and back in once** after the first install, so your session picks
+up the new group membership.
+
+Upgrading works the same way: install the newer `.deb`. To remove the app,
+run `sudo apt remove v2-tunnel`.
 
 ## Use
 
-1. Click the location card, then **+**. Paste share links or a subscription URL.
-2. Pick a location and press the big button.
-3. Optional: **Preferences → Proxy Settings → HTTP** with the proxy's address
-   and port. The v2ray connection is then dialed through that proxy. QUIC-based
-   servers (Hysteria2) can't be used this way.
-4. Optional: **Preferences → Connection → Firewall (kill switch)**. If the
-   tunnel drops, all traffic is blocked until it reconnects or you disconnect.
+1. **Add servers**: click the location card on the main screen (or **+** in
+   Locations). Paste share links, one per line, or enter a subscription URL.
+2. **Pick a location**: the Locations list pings servers when it opens. Click a
+   server to connect to it.
+3. **Connect or disconnect**: press the big round button. The main screen shows
+   the state, your public IP, uptime and current speeds.
+4. **Use an HTTP proxy (optional)**: go to **Preferences → Proxy Settings**,
+   click **+ Add HTTP proxy**, and enter its address, port and optional
+   name/credentials. Select it in the list, or select **No proxy** to connect
+   directly. Use **edit** or **×** to change or delete one. Changes apply on
+   the next connect. Hysteria2 servers can't be used through an HTTP proxy,
+   because they use QUIC (UDP).
+5. **Kill switch (optional)**: **Preferences → Connection → Firewall**.
 
-Closing the window keeps the tunnel running in the tray.
+Closing the window keeps the app and tunnel running in the tray. Use the
+tray menu's **Quit** to exit the GUI. The tunnel itself keeps running until
+you disconnect.
 
-## Verify
+## Configuration
+
+### In the app (Preferences)
+
+| Tab | Setting | Default |
+|-----|---------|---------|
+| General | Start on boot (starts minimized to the tray) | off |
+| General | Auto-connect to the last location on startup | off |
+| Connection | Firewall (kill switch) | off |
+| Connection | Allow LAN traffic (keeps local devices reachable) | on |
+| Connection | DNS server, resolved through the tunnel | `https://1.1.1.1/dns-query` |
+| Proxy Settings | Saved HTTP proxies and the active one | No proxy |
+
+DNS accepts `https://host/path` (DNS over HTTPS), `tls://host` (DNS over TLS),
+`tcp://host`, or a plain IP (UDP). Add `:port` for a custom port.
+
+### Files
+
+| Path | Contents |
+|------|----------|
+| `~/.config/v2tunnel/profiles.json` | Imported servers (mode 0600; contains credentials) |
+| `~/.config/v2tunnel/settings.json` | Preferences and saved proxies (mode 0600) |
+| `~/.config/autostart/v2tunnel.desktop` | Present when "Start on boot" is on |
+| `/etc/v2tunnel/run/config.json` | sing-box config generated for the current connection |
+
+### Daemon environment variables
+
+These are mainly useful for development. In production, set them with
+`sudo systemctl edit v2tunneld`.
+
+| Variable | Default |
+|----------|---------|
+| `V2T_SOCKET` | `/run/v2tunnel.sock` (the GUI reads it too) |
+| `V2T_SINGBOX` | `/usr/lib/v2tunnel/sing-box` |
+| `V2T_STATE_DIR` | `/etc/v2tunnel/run` |
+| `V2T_GROUP` | `v2tunnel` |
+
+## Troubleshooting
+
+**"V2Tunnel service is not running"**: start it and check its logs:
+
+```bash
+sudo systemctl enable --now v2tunneld
+journalctl -u v2tunneld -e
+```
+
+**"No permission to talk to the V2Tunnel service"**: your session isn't in the
+`v2tunnel` group yet.
+
+```bash
+sudo usermod -aG v2tunnel $USER
+sudo systemctl restart v2tunneld
+# then log out and back in (or test right away: newgrp v2tunnel, then v2tunnel)
+```
+
+`ls -l /run/v2tunnel.sock` should show `srw-rw---- root v2tunnel`.
+
+**Connection fails**: open **Preferences → Logs**. The last sing-box lines usually
+name the problem (bad credentials, unreachable server, proxy refused the
+connection).
+
+**Check that the tunnel works**:
 
 ```bash
 curl -4 ifconfig.me                  # should print the server's IP
-resolvectl query example.com         # DNS is answered through the tunnel
+resolvectl query example.com         # DNS goes through the tunnel
 ip rule; ip route show table all | grep v2t0
-sudo nft list ruleset | grep -A8 v2tunnel_ks   # only while the kill switch is engaged
-journalctl -u v2tunneld -f           # daemon + sing-box logs (also in Preferences → Logs)
+sudo nft list table inet v2tunnel_ks # present only while the kill switch is blocking
 ```
 
-## Tests
+**Stuck offline after a crash with the kill switch on**: press Disconnect, or run
+`sudo nft delete table inet v2tunnel_ks`. The daemon also removes this table
+when it starts.
+
+## Development
 
 ```bash
-./packaging/fetch-singbox.sh        # pinned sing-box 1.14.6, SHA256-verified
-cargo test -p v2t-core -p v2tunneld # includes `sing-box check` on generated configs
+./packaging/fetch-singbox.sh             # pinned sing-box into vendor/
+cargo test -p v2t-core -p v2tunneld      # runs `sing-box check` on generated configs
 UPDATE_GOLDEN=1 cargo test -p v2t-core   # regenerate golden configs after intended changes
+
+./packaging/install-dev.sh               # install only the daemon from source (sudo)
+pnpm --dir ui tauri dev                  # GUI with hot reload, using the installed daemon
+pnpm --dir ui dev                        # UI only, in a browser, with a mock backend
 ```
 
-`pnpm --dir ui dev` serves the UI in a browser with a mock backend.
+To run the daemon without installing it (TUN still needs root):
+
+```bash
+sudo V2T_SINGBOX=$PWD/vendor/sing-box V2T_STATE_DIR=/tmp/v2t ./target/debug/v2tunneld
+```
