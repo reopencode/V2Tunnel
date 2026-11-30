@@ -3833,7 +3833,7 @@ dependencies = [
 
 [[package]]
 name = "v2t-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "percent-encoding",
@@ -3847,7 +3847,7 @@ dependencies = [
 
 [[package]]
 name = "v2tunnel"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs 6.0.0",
  "serde",
@@ -3861,7 +3861,7 @@ dependencies = [
 
 [[package]]
 name = "v2tunneld"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "nix",

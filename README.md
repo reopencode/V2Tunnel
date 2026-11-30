@@ -31,7 +31,7 @@ Build the `.deb`, which bundles the GUI, the daemon, sing-box and the systemd un
 ```bash
 pnpm --dir ui install
 pnpm --dir ui tauri build
-sudo apt install ./target/release/bundle/deb/V2Tunnel_0.1.0_amd64.deb
+sudo apt install ./target/release/bundle/deb/V2Tunnel_0.1.1_amd64.deb
 ```
 
 The package creates the `v2tunnel` group, adds the installing user to it, and
