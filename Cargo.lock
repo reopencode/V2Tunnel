@@ -1982,7 +1982,6 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
- "memoffset",
 ]
 
 [[package]]
@@ -3869,7 +3868,6 @@ dependencies = [
  "rand",
  "serde",
  "serde_json",
- "socket2",
  "tokio",
  "v2t-core",
 ]
