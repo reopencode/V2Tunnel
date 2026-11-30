@@ -1,0 +1,23 @@
+[Unit]
+Description=V2Tunnel system tunnel service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/v2tunnel/v2tunneld
+Restart=on-failure
+RestartSec=2
+ConfigurationDirectory=v2tunnel
+ConfigurationDirectoryMode=0700
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/v2tunnel /run
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_CHOWN CAP_FOWNER CAP_KILL
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target
