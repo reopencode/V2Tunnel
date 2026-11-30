@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "V2Tunnel",
+  "identifier": "dev.v2tunnel.app",
+  "build": {
+    "frontendDist": "../ui/dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "pnpm --dir ../ui dev",
+    "beforeBuildCommand": "pnpm --dir ../ui build && cargo build --release -p v2tunneld"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "V2Tunnel",
+        "width": 360,
+        "height": 560,
+        "resizable": false,
+        "decorations": true
+      }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png"],
+    "category": "Network",
+    "shortDescription": "System-wide v2ray tunnel",
+    "linux": {
+      "deb": {
+        "depends": ["nftables", "iproute2"],
+        "files": {
+          "/usr/lib/v2tunnel/sing-box": "../vendor/sing-box",
+          "/usr/lib/v2tunnel/v2tunneld": "../target/release/v2tunneld",
+          "/usr/lib/systemd/system/v2tunneld.service": "../packaging/v2tunneld.service"
+        },
+        "postInstallScript": "../packaging/postinst.sh",
+        "preRemoveScript": "../packaging/prerm.sh"
+      }
+    }
+  }
+}
