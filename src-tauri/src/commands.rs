@@ -1,0 +1,223 @@
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::State;
+use v2t_core::ipc::{LogLine, PingResult, PingTarget, Request, Response, Status};
+use v2t_core::{parse_subscription, Profile, Settings};
+
+use crate::daemon;
+use crate::store::{set_autostart, Store};
+
+pub type AppStore = Mutex<Store>;
+
+#[derive(Serialize)]
+pub struct AppState {
+    profiles: Vec<Profile>,
+    settings: Settings,
+}
+
+#[derive(Serialize)]
+pub struct ImportReport {
+    added: usize,
+    errors: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct Traffic {
+    up_total: u64,
+    down_total: u64,
+}
+
+fn http_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .proxy(None)
+        .build()
+        .into()
+}
+
+fn expect_status(r: Response) -> Result<Status, String> {
+    match r {
+        Response::Status(s) => Ok(s),
+        other => Err(format!("unexpected daemon reply: {other:?}")),
+    }
+}
+
+#[tauri::command]
+pub fn get_state(store: State<AppStore>) -> AppState {
+    let store = store.lock().unwrap();
+    AppState {
+        profiles: store.profiles.clone(),
+        settings: store.settings.clone(),
+    }
+}
+
+#[tauri::command]
+pub fn import_links(store: State<AppStore>, text: String) -> Result<ImportReport, String> {
+    let (profiles, errors) = parse_subscription(&text, None);
+    let mut store = store.lock().unwrap();
+    let added = profiles.len();
+    store.profiles.extend(profiles);
+    store.save_profiles()?;
+    Ok(ImportReport { added, errors })
+}
+
+/// Fetches a subscription and replaces all profiles previously imported from it.
+#[tauri::command]
+pub async fn import_subscription(store: State<'_, AppStore>, url: String) -> Result<ImportReport, String> {
+    let url = url.trim().to_string();
+    let fetch_url = url.clone();
+    let body = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        http_agent()
+            .get(&fetch_url)
+            .header("User-Agent", "v2rayN/7.0 V2Tunnel/0.1")
+            .call()
+            .map_err(|e| format!("download failed: {e}"))?
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let (profiles, errors) = parse_subscription(&body, Some(&url));
+    if profiles.is_empty() {
+        return Err(match errors.first() {
+            Some(e) => format!("no usable servers in subscription ({e})"),
+            None => "no usable servers in subscription".into(),
+        });
+    }
+    let mut store = store.lock().unwrap();
+    store.profiles.retain(|p| p.group.as_deref() != Some(url.as_str()));
+    let added = profiles.len();
+    store.profiles.extend(profiles);
+    store.save_profiles()?;
+    Ok(ImportReport { added, errors })
+}
+
+#[tauri::command]
+pub fn delete_profiles(store: State<AppStore>, ids: Vec<String>) -> Result<(), String> {
+    let mut store = store.lock().unwrap();
+    store.profiles.retain(|p| !ids.contains(&p.id));
+    store.save_profiles()
+}
+
+#[tauri::command]
+pub fn save_settings(store: State<AppStore>, settings: Settings) -> Result<(), String> {
+    if let Some(up) = &settings.upstream_proxy {
+        if up.host.trim().is_empty() || up.port == 0 {
+            return Err("Proxy host and port are required".into());
+        }
+    }
+    let mut store = store.lock().unwrap();
+    if store.settings.start_on_boot != settings.start_on_boot {
+        set_autostart(settings.start_on_boot)?;
+    }
+    store.settings = settings;
+    store.save_settings()
+}
+
+pub async fn connect_profile(store: &AppStore, profile_id: &str) -> Result<Status, String> {
+    let (profile, settings) = {
+        let mut store = store.lock().unwrap();
+        let profile = store
+            .profile(profile_id)
+            .cloned()
+            .ok_or_else(|| "profile not found".to_string())?;
+        store.settings.last_profile = Some(profile_id.to_string());
+        store.save_settings()?;
+        (profile, store.settings.clone())
+    };
+    // Surface config problems (e.g. QUIC + HTTP proxy) before touching the daemon.
+    v2t_core::build_config(&profile, &settings, &Default::default()).map_err(|e| e.to_string())?;
+    expect_status(
+        daemon::call(&Request::Connect {
+            profile: Box::new(profile),
+            settings: Box::new(settings),
+        })
+        .await?,
+    )
+}
+
+#[tauri::command]
+pub async fn connect(store: State<'_, AppStore>, profile_id: String) -> Result<Status, String> {
+    connect_profile(&store, &profile_id).await
+}
+
+#[tauri::command]
+pub async fn disconnect() -> Result<Status, String> {
+    expect_status(daemon::call(&Request::Disconnect).await?)
+}
+
+#[tauri::command]
+pub async fn status() -> Result<Status, String> {
+    expect_status(daemon::call(&Request::Status).await?)
+}
+
+#[tauri::command]
+pub async fn logs(after: u64) -> Result<Vec<LogLine>, String> {
+    match daemon::call(&Request::Logs { after }).await? {
+        Response::Logs { lines } => Ok(lines),
+        other => Err(format!("unexpected daemon reply: {other:?}")),
+    }
+}
+
+#[tauri::command]
+pub async fn ping_all(store: State<'_, AppStore>) -> Result<Vec<PingResult>, String> {
+    let targets = store
+        .lock()
+        .unwrap()
+        .profiles
+        .iter()
+        .map(|p| PingTarget {
+            id: p.id.clone(),
+            host: p.server.clone(),
+            port: p.port,
+        })
+        .collect();
+    match daemon::call(&Request::Ping { targets }).await? {
+        Response::Ping { results } => Ok(results),
+        other => Err(format!("unexpected daemon reply: {other:?}")),
+    }
+}
+
+/// Cumulative byte counters from sing-box's Clash API; the UI derives speed.
+#[tauri::command]
+pub async fn traffic() -> Result<Option<Traffic>, String> {
+    let Some(api) = status().await?.clash_api else {
+        return Ok(None);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let v: serde_json::Value = http_agent()
+            .get(&format!("http://{}/connections", api.address))
+            .header("Authorization", &format!("Bearer {}", api.secret))
+            .call()
+            .map_err(|e| e.to_string())?
+            .body_mut()
+            .read_json()
+            .map_err(|e| e.to_string())?;
+        Ok(Some(Traffic {
+            up_total: v["uploadTotal"].as_u64().unwrap_or(0),
+            down_total: v["downloadTotal"].as_u64().unwrap_or(0),
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn public_ip() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        http_agent()
+            .get("https://api.ipify.org")
+            .call()
+            .map_err(|e| e.to_string())?
+            .body_mut()
+            .read_to_string()
+            .map(|s| s.trim().to_string())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
