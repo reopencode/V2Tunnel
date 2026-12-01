@@ -14,6 +14,18 @@ pub struct Settings {
     pub start_on_boot: bool,
     pub auto_connect: bool,
     pub last_profile: Option<String>,
+    /// Combined upload + download cap in megabytes. `0` means no cap.
+    #[serde(default)]
+    pub traffic_limit_total_mb: u64,
+    /// Upload cap in megabytes. `0` means no cap.
+    #[serde(default)]
+    pub traffic_limit_upload_mb: u64,
+    /// Download cap in megabytes. `0` means no cap.
+    #[serde(default)]
+    pub traffic_limit_download_mb: u64,
+    /// When a cap is reached, drop tunnel traffic instead of only warning.
+    #[serde(default)]
+    pub freeze_on_limit: bool,
 }
 
 impl Default for Settings {
@@ -27,7 +39,37 @@ impl Default for Settings {
             start_on_boot: false,
             auto_connect: false,
             last_profile: None,
+            traffic_limit_total_mb: 0,
+            traffic_limit_upload_mb: 0,
+            traffic_limit_download_mb: 0,
+            freeze_on_limit: false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_settings_file_loads_without_traffic_caps() {
+        let settings: Settings = serde_json::from_str(
+            r#"{
+                "upstream_proxy": null,
+                "saved_proxies": [],
+                "dns_server": "https://1.1.1.1/dns-query",
+                "bypass_lan": true,
+                "kill_switch": false,
+                "start_on_boot": false,
+                "auto_connect": false,
+                "last_profile": null
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(settings.traffic_limit_total_mb, 0);
+        assert_eq!(settings.traffic_limit_upload_mb, 0);
+        assert_eq!(settings.traffic_limit_download_mb, 0);
+        assert!(!settings.freeze_on_limit);
     }
 }
 

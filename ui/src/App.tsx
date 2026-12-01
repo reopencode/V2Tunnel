@@ -13,6 +13,7 @@ const IDLE: Status = {
   profile_name: null,
   connected_since: null,
   last_error: null,
+  frozen: false,
 };
 
 export default function App() {
@@ -195,6 +196,16 @@ export default function App() {
             onDelete={async (ids) => {
               await api.deleteProfiles(ids);
               reload();
+            }}
+            onUpdateSubscription={async (url) => {
+              try {
+                setError(null);
+                const report = await api.importSubscription(url);
+                if (report.errors.length) setError(report.errors.join("\n"));
+                await reload();
+              } catch (e) {
+                setError(String(e));
+              }
             }}
             onImport={() => setView("import")}
           />

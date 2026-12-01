@@ -3,8 +3,11 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tauri::State;
-use v2t_core::ipc::{LogLine, PingResult, PingTarget, Request, Response, Status, TestResult};
-use v2t_core::{parse_subscription, Profile, Settings};
+use v2t_core::ipc::{
+    LogLine, PingResult, PingTarget, Request, Response, Status, TestResult, TrafficPolicy,
+    TrafficReport,
+};
+use v2t_core::{parse_subscription, reuse_profile_ids, Profile, Settings};
 
 use crate::daemon;
 use crate::store::{set_autostart, Store};
@@ -21,12 +24,6 @@ pub struct AppState {
 pub struct ImportReport {
     added: usize,
     errors: Vec<String>,
-}
-
-#[derive(Serialize)]
-pub struct Traffic {
-    up_total: u64,
-    down_total: u64,
 }
 
 fn http_agent() -> ureq::Agent {
@@ -65,7 +62,10 @@ pub fn import_links(store: State<AppStore>, text: String) -> Result<ImportReport
 
 /// Fetches a subscription and replaces all profiles previously imported from it.
 #[tauri::command]
-pub async fn import_subscription(store: State<'_, AppStore>, url: String) -> Result<ImportReport, String> {
+pub async fn import_subscription(
+    store: State<'_, AppStore>,
+    url: String,
+) -> Result<ImportReport, String> {
     let url = url.trim().to_string();
     let fetch_url = url.clone();
     let body = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
@@ -81,7 +81,7 @@ pub async fn import_subscription(store: State<'_, AppStore>, url: String) -> Res
     .await
     .map_err(|e| e.to_string())??;
 
-    let (profiles, errors) = parse_subscription(&body, Some(&url));
+    let (mut profiles, errors) = parse_subscription(&body, Some(&url));
     if profiles.is_empty() {
         return Err(match errors.first() {
             Some(e) => format!("no usable servers in subscription ({e})"),
@@ -89,7 +89,16 @@ pub async fn import_subscription(store: State<'_, AppStore>, url: String) -> Res
         });
     }
     let mut store = store.lock().unwrap();
-    store.profiles.retain(|p| p.group.as_deref() != Some(url.as_str()));
+    let existing: Vec<Profile> = store
+        .profiles
+        .iter()
+        .filter(|p| p.group.as_deref() == Some(url.as_str()))
+        .cloned()
+        .collect();
+    profiles = reuse_profile_ids(&existing, profiles);
+    store
+        .profiles
+        .retain(|p| p.group.as_deref() != Some(url.as_str()));
     let added = profiles.len();
     store.profiles.extend(profiles);
     store.save_profiles()?;
@@ -104,18 +113,38 @@ pub fn delete_profiles(store: State<AppStore>, ids: Vec<String>) -> Result<(), S
 }
 
 #[tauri::command]
-pub fn save_settings(store: State<AppStore>, settings: Settings) -> Result<(), String> {
+pub async fn save_settings(store: State<'_, AppStore>, settings: Settings) -> Result<(), String> {
     if let Some(up) = &settings.upstream_proxy {
         if up.host.trim().is_empty() || up.port == 0 {
             return Err("Proxy host and port are required".into());
         }
     }
-    let mut store = store.lock().unwrap();
-    if store.settings.start_on_boot != settings.start_on_boot {
-        set_autostart(settings.start_on_boot)?;
+    {
+        let mut store = store.lock().unwrap();
+        if store.settings.start_on_boot != settings.start_on_boot {
+            set_autostart(settings.start_on_boot)?;
+        }
+        store.settings = settings.clone();
+        store.save_settings()?;
     }
-    store.settings = settings;
-    store.save_settings()
+    // The daemon may be down. The next connect sends the same caps.
+    let _ = push_traffic_policy(&settings).await;
+    Ok(())
+}
+
+async fn push_traffic_policy(settings: &Settings) -> Result<(), String> {
+    let policy = TrafficPolicy::from_settings(settings);
+    match daemon::call(&Request::SetTrafficPolicy {
+        limit_total: policy.limit_total,
+        limit_up: policy.limit_up,
+        limit_down: policy.limit_down,
+        freeze: policy.freeze,
+    })
+    .await?
+    {
+        Response::Ok => Ok(()),
+        other => Err(format!("unexpected daemon reply: {other:?}")),
+    }
 }
 
 pub async fn connect_profile(store: &AppStore, profile_id: &str) -> Result<Status, String> {
@@ -183,10 +212,18 @@ pub async fn ping_all(store: State<'_, AppStore>) -> Result<Vec<PingResult>, Str
 }
 
 #[tauri::command]
-pub async fn real_delay(store: State<'_, AppStore>, ids: Vec<String>) -> Result<Vec<TestResult>, String> {
+pub async fn real_delay(
+    store: State<'_, AppStore>,
+    ids: Vec<String>,
+) -> Result<Vec<TestResult>, String> {
     let (profiles, settings) = {
         let store = store.lock().unwrap();
-        let profiles = store.profiles.iter().filter(|p| ids.contains(&p.id)).cloned().collect();
+        let profiles = store
+            .profiles
+            .iter()
+            .filter(|p| ids.contains(&p.id))
+            .cloned()
+            .collect();
         (profiles, store.settings.clone())
     };
     match daemon::call(&Request::RealDelay {
@@ -218,28 +255,24 @@ pub async fn speed_test(store: State<'_, AppStore>, id: String) -> Result<TestRe
     }
 }
 
-/// Cumulative byte counters from sing-box's Clash API; the UI derives speed.
+/// Session, all-time, and per-flow counters. Also pushes the saved caps so a
+/// restarted daemon learns them before the next sample.
 #[tauri::command]
-pub async fn traffic() -> Result<Option<Traffic>, String> {
-    let Some(api) = status().await?.clash_api else {
-        return Ok(None);
-    };
-    tauri::async_runtime::spawn_blocking(move || {
-        let v: serde_json::Value = http_agent()
-            .get(&format!("http://{}/connections", api.address))
-            .header("Authorization", &format!("Bearer {}", api.secret))
-            .call()
-            .map_err(|e| e.to_string())?
-            .body_mut()
-            .read_json()
-            .map_err(|e| e.to_string())?;
-        Ok(Some(Traffic {
-            up_total: v["uploadTotal"].as_u64().unwrap_or(0),
-            down_total: v["downloadTotal"].as_u64().unwrap_or(0),
-        }))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+pub async fn traffic(store: State<'_, AppStore>) -> Result<TrafficReport, String> {
+    let settings = store.lock().unwrap().settings.clone();
+    let _ = push_traffic_policy(&settings).await;
+    match daemon::call(&Request::Traffic).await? {
+        Response::Traffic(report) => Ok(report),
+        other => Err(format!("unexpected daemon reply: {other:?}")),
+    }
+}
+
+#[tauri::command]
+pub async fn reset_traffic() -> Result<(), String> {
+    match daemon::call(&Request::ResetTraffic).await? {
+        Response::Ok => Ok(()),
+        other => Err(format!("unexpected daemon reply: {other:?}")),
+    }
 }
 
 #[tauri::command]

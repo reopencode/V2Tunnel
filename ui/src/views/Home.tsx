@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Profile, type Status, type UpstreamProxy } from "../api";
-import { formatDuration, formatRate } from "../format";
+import { api, type Profile, type Status, type TrafficReport, type UpstreamProxy } from "../api";
+import { formatBytes, formatDuration, formatRate } from "../format";
 
 interface Props {
   status: Status;
@@ -30,6 +30,7 @@ export default function Home(props: Props) {
   const { status, selected } = props;
   const [ip, setIp] = useState<string | null>(null);
   const [rate, setRate] = useState({ up: 0, down: 0 });
+  const [traffic, setTraffic] = useState<TrafficReport | null>(null);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const last = useRef<{ t: number; up: number; down: number } | null>(null);
   const connected = status.state === "connected";
@@ -43,23 +44,41 @@ export default function Home(props: Props) {
   }, [status.state, connected]);
 
   useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      const next = await api.traffic().catch(() => null);
+      if (stop) return;
+      setTraffic(next);
+      setNow(Math.floor(Date.now() / 1000));
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
     last.current = null;
     setRate({ up: 0, down: 0 });
-    if (!connected) return;
-    const timer = setInterval(async () => {
-      setNow(Math.floor(Date.now() / 1000));
-      const t = await api.traffic().catch(() => null);
-      if (!t) return;
-      const ts = performance.now();
-      const prev = last.current;
-      if (prev) {
-        const dt = (ts - prev.t) / 1000;
-        setRate({ up: Math.max(0, (t.up_total - prev.up) / dt), down: Math.max(0, (t.down_total - prev.down) / dt) });
+  }, [connected, status.profile_id]);
+
+  useEffect(() => {
+    if (!connected || !traffic) return;
+    const ts = performance.now();
+    const prev = last.current;
+    if (prev) {
+      const dt = (ts - prev.t) / 1000;
+      if (dt > 0) {
+        setRate({
+          up: Math.max(0, (traffic.session_up - prev.up) / dt),
+          down: Math.max(0, (traffic.session_down - prev.down) / dt),
+        });
       }
-      last.current = { t: ts, up: t.up_total, down: t.down_total };
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [connected]);
+    }
+    last.current = { t: ts, up: traffic.session_up, down: traffic.session_down };
+  }, [connected, traffic]);
 
   const toggle = () => {
     if (status.state === "disconnected") props.onConnect();
@@ -91,6 +110,15 @@ export default function Home(props: Props) {
         )}
       </section>
 
+      {traffic && (traffic.warning || traffic.frozen) && (
+        <div className={`traffic-warn${traffic.frozen ? " frozen" : ""}`}>
+          {traffic.warning && <div>{traffic.warning}</div>}
+          {traffic.frozen && (
+            <div>Connection frozen. No traffic until you raise the limit, turn off freeze, or reset usage.</div>
+          )}
+        </div>
+      )}
+
       {connected && (
         <section className="rates">
           <div>
@@ -100,6 +128,24 @@ export default function Home(props: Props) {
           <div>
             <small>Upload</small>
             <strong>{formatRate(rate.up)}</strong>
+          </div>
+        </section>
+      )}
+
+      {traffic && (
+        <section className="rates totals">
+          {connected && (
+            <div>
+              <small>This connection</small>
+              <strong>↓ {formatBytes(traffic.session_down)}</strong>
+              <strong>↑ {formatBytes(traffic.session_up)}</strong>
+            </div>
+          )}
+          <div>
+            <small>All traffic</small>
+            <strong>↓ {formatBytes(traffic.all_down)}</strong>
+            <strong>↑ {formatBytes(traffic.all_up)}</strong>
+            <small>Total {formatBytes(traffic.all_up + traffic.all_down)}</small>
           </div>
         </section>
       )}

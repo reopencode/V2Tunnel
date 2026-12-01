@@ -14,7 +14,12 @@ interface Props {
   onSpeedTest: (ids: string[]) => Promise<void>;
   onStopSpeedTest: () => void;
   onDelete: (ids: string[]) => void;
+  onUpdateSubscription: (url: string) => Promise<void>;
   onImport: () => void;
+}
+
+function isSubscriptionUrl(group: string): boolean {
+  return group.startsWith("http://") || group.startsWith("https://");
 }
 
 type Sort = "ping" | "delay" | "speed" | "name" | "default";
@@ -41,6 +46,7 @@ function failed(t: TestInfo | undefined): boolean {
 
 export default function Locations(props: Props) {
   const [filter, setFilter] = useState("");
+  const [updating, setUpdating] = useState<string | null>(null);
   const [running, setRunning] = useState<"ping" | "delay" | null>(null);
   const [sort, setSort] = usePersisted<Sort>("locations.sort", "ping");
   const [reachableOnly, setReachableOnly] = usePersisted("locations.reachableOnly", true);
@@ -160,17 +166,35 @@ export default function Locations(props: Props) {
         <section key={group} className="group">
           <header>
             <span>{groupLabel(group || null)}</span>
-            <button
-              className="link"
-              onClick={() => {
-                const all = profiles.filter((p) => (p.group ?? "") === group);
-                if (confirm(`Remove all ${all.length} server(s) from "${groupLabel(group || null)}"?`)) {
-                  props.onDelete(all.map((p) => p.id));
-                }
-              }}
-            >
-              remove
-            </button>
+            <span className="actions">
+              {isSubscriptionUrl(group) && (
+                <button
+                  className="link"
+                  disabled={updating === group}
+                  onClick={async () => {
+                    setUpdating(group);
+                    try {
+                      await props.onUpdateSubscription(group);
+                    } finally {
+                      setUpdating(null);
+                    }
+                  }}
+                >
+                  {updating === group ? "updating" : "update"}
+                </button>
+              )}
+              <button
+                className="link"
+                onClick={() => {
+                  const all = profiles.filter((p) => (p.group ?? "") === group);
+                  if (confirm(`Remove all ${all.length} server(s) from "${groupLabel(group || null)}"?`)) {
+                    props.onDelete(all.map((p) => p.id));
+                  }
+                }}
+              >
+                remove
+              </button>
+            </span>
           </header>
           <ul>
             {items.map((p) => {

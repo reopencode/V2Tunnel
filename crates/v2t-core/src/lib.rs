@@ -10,6 +10,6 @@ pub mod settings;
 
 pub use config::{build_config, build_test_config, BuildOptions, TUN_INTERFACE};
 pub use error::{Error, Result};
-pub use links::{parse_link, parse_subscription};
+pub use links::{parse_link, parse_subscription, reuse_profile_ids};
 pub use profile::{Profile, Protocol, Tls, Transport};
 pub use settings::{Settings, UpstreamProxy};

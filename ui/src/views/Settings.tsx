@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type LogLine, type Settings, type UpstreamProxy } from "../api";
+import { api, type FlowTraffic, type LogLine, type Settings, type UpstreamProxy } from "../api";
+import { formatBytes } from "../format";
 
-type Tab = "general" | "connection" | "proxy" | "logs";
+type Tab = "general" | "connection" | "proxy" | "connections" | "logs";
 
 interface Props {
   settings: Settings;
@@ -21,6 +22,16 @@ export default function SettingsView({ settings, onSave }: Props) {
     }
   };
 
+  const resetUsage = async () => {
+    if (!confirm("Reset all-time upload and download to zero?")) return;
+    try {
+      setError(null);
+      await api.resetTraffic();
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
   return (
     <div className="settings">
       <nav className="tabs">
@@ -29,6 +40,7 @@ export default function SettingsView({ settings, onSave }: Props) {
             ["general", "General"],
             ["connection", "Connection"],
             ["proxy", "Proxy Settings"],
+            ["connections", "Connections"],
             ["logs", "Logs"],
           ] as const
         ).map(([id, label]) => (
@@ -56,8 +68,9 @@ export default function SettingsView({ settings, onSave }: Props) {
         </div>
       )}
 
-      {tab === "connection" && <ConnectionTab settings={settings} save={save} />}
+      {tab === "connection" && <ConnectionTab settings={settings} save={save} onResetUsage={resetUsage} />}
       {tab === "proxy" && <ProxyTab settings={settings} save={save} />}
+      {tab === "connections" && <ConnectionsTab />}
       {tab === "logs" && <LogsTab />}
     </div>
   );
@@ -75,8 +88,43 @@ function Toggle(props: { label: string; hint?: string; value: boolean; onChange:
   );
 }
 
-function ConnectionTab({ settings, save }: { settings: Settings; save: (s: Settings) => Promise<void> }) {
+function parseMb(value: string): number {
+  const n = Number(value.trim());
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.floor(n);
+}
+
+function ConnectionTab({
+  settings,
+  save,
+  onResetUsage,
+}: {
+  settings: Settings;
+  save: (s: Settings) => Promise<void>;
+  onResetUsage: () => Promise<void>;
+}) {
   const [dns, setDns] = useState(settings.dns_server);
+  const [total, setTotal] = useState(String(settings.traffic_limit_total_mb));
+
+  useEffect(() => {
+    setTotal(String(settings.traffic_limit_total_mb));
+  }, [settings.traffic_limit_total_mb]);
+
+  // Older saves may still have per-direction caps. Zero them so a hidden cap cannot freeze the tunnel.
+  useEffect(() => {
+    if (settings.traffic_limit_upload_mb === 0 && settings.traffic_limit_download_mb === 0) return;
+    save({
+      ...settings,
+      traffic_limit_upload_mb: 0,
+      traffic_limit_download_mb: 0,
+    });
+    // Only when a stored per-direction cap is present. `save` changes every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.traffic_limit_upload_mb, settings.traffic_limit_download_mb]);
+
+  const totalMb = parseMb(total);
+  const limitsUnchanged = totalMb === settings.traffic_limit_total_mb;
+
   return (
     <div className="panel">
       <Toggle
@@ -101,7 +149,34 @@ function ConnectionTab({ settings, save }: { settings: Settings; save: (s: Setti
           </button>
         </div>
       </label>
-      <p className="hint">Changes apply on the next connect.</p>
+      <p className="hint">DNS, firewall, and LAN changes apply on the next connect.</p>
+
+      <label className="field">
+        Total limit (MB)
+        <small>Upload plus download. 0 means no limit. You can change this at any time.</small>
+        <input inputMode="numeric" value={total} onChange={(e) => setTotal(e.target.value)} />
+      </label>
+      <button
+        className="primary"
+        disabled={limitsUnchanged}
+        onClick={() =>
+          save({
+            ...settings,
+            traffic_limit_total_mb: totalMb,
+            traffic_limit_upload_mb: 0,
+            traffic_limit_download_mb: 0,
+          })
+        }
+      >
+        Save limits
+      </button>
+      <Toggle
+        label="Freeze connection"
+        hint="When a limit is reached, warn and stop send and receive until you raise it, turn this off, or reset usage."
+        value={settings.freeze_on_limit}
+        onChange={(v) => save({ ...settings, freeze_on_limit: v })}
+      />
+      <button onClick={onResetUsage}>Reset usage</button>
     </div>
   );
 }
@@ -257,6 +332,54 @@ function ProxyForm(props: { proxy: UpstreamProxy; onSave: (p: UpstreamProxy) => 
           Save
         </button>
       </div>
+    </div>
+  );
+}
+
+function ConnectionsTab() {
+  const [connections, setConnections] = useState<FlowTraffic[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let stop = false;
+    const poll = async () => {
+      try {
+        const report = await api.traffic();
+        if (stop) return;
+        setConnections(report.connections);
+        setError(null);
+      } catch (e) {
+        if (!stop) setError(String(e));
+      }
+    };
+    poll();
+    const t = setInterval(poll, 1000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, []);
+
+  return (
+    <div className="panel">
+      {error && <div className="error inline">{error}</div>}
+      {connections.length === 0 ? (
+        <p className="hint">No active connections.</p>
+      ) : (
+        <ul className="flows">
+          {connections.map((flow) => (
+            <li key={flow.id}>
+              <span className="flow-host">
+                {flow.host}
+                {flow.network && <small>{flow.network}</small>}
+              </span>
+              <span>
+                ↓ {formatBytes(flow.download)} · ↑ {formatBytes(flow.upload)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

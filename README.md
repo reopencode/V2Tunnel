@@ -14,7 +14,7 @@ TUN mode. Apps need no proxy settings: TCP, UDP and DNS all go through the tunne
   HTTPUpgrade, with TLS, uTLS fingerprints and Reality.
 - **Import**: paste share links (`vless://`, `vmess://`, `trojan://`, `ss://`,
   `hysteria2://`, `hy2://`) or a subscription URL (plain or base64). Importing
-  the same URL again refreshes its servers.
+  the same URL again refreshes its servers. Each subscription group also has an **Update** button.
 - **Proxy Settings**: save several upstream HTTP proxies (with optional
   username and password), then pick, edit or remove them. The v2ray connection
   is dialed through the selected proxy, for networks that only allow traffic
@@ -32,6 +32,11 @@ TUN mode. Apps need no proxy settings: TCP, UDP and DNS all go through the tunne
 - **Firewall (kill switch)**: if the tunnel drops, all traffic is blocked
   until it reconnects or you disconnect. The tunnel retries automatically.
 - **Live status**: public IP, connection time, and download/upload speed.
+- **Traffic**: this connection and all-time upload and download on the main window.
+  Live flows are in **Preferences → Connections**. A total cap is set in Preferences
+  (`0` means no cap).
+  At a cap the app warns. With **Freeze connection** on, send and receive stop
+  until you raise the cap, turn freeze off, or reset usage.
 - **Desktop integration**: tray icon (connect/disconnect, show, quit),
   start on login, auto-connect to the last location, and live logs.
 
@@ -51,7 +56,7 @@ proxy formats such as Clash YAML subscriptions.
   stores profiles and settings in `~/.config/v2tunnel/`.
 - `crates/v2tunneld/`: the root daemon. It builds the sing-box config from the
   selected profile and settings, runs and supervises sing-box, measures
-  latency, and manages the kill switch. Only root and members of the
+  latency, and manages the kill switch and traffic caps. Only root and members of the
   `v2tunnel` group can open its socket.
 - `crates/v2t-core/`: share-link parsing, sing-box config generation, and the
   messages exchanged between the GUI and the daemon.
@@ -128,6 +133,7 @@ you disconnect.
 | Connection | Firewall (kill switch) | off |
 | Connection | Allow LAN traffic (keeps local devices reachable) | on |
 | Connection | DNS server, resolved through the tunnel | `https://1.1.1.1/dns-query` |
+| Connection | Traffic cap (total, in MB) and freeze connection | no cap, freeze off |
 | Proxy Settings | Saved HTTP proxies and the active one | No proxy |
 
 DNS accepts `https://host/path` (DNS over HTTPS), `tls://host` (DNS over TLS),
@@ -141,6 +147,7 @@ DNS accepts `https://host/path` (DNS over HTTPS), `tls://host` (DNS over TLS),
 | `~/.config/v2tunnel/settings.json` | Preferences and saved proxies (mode 0600) |
 | `~/.config/autostart/v2tunnel.desktop` | Present when "Start on boot" is on |
 | `/etc/v2tunnel/run/config.json` | sing-box config generated for the current connection |
+| `/etc/v2tunnel/run/usage.json` | All-time upload and download counted by the daemon |
 
 ### Daemon environment variables
 
@@ -196,6 +203,11 @@ sudo nft list table inet v2tunnel_ks # present only while the kill switch is blo
 **Stuck offline after a crash with the kill switch on**: press Disconnect, or run
 `sudo nft delete table inet v2tunnel_ks`. The daemon also removes this table
 when it starts.
+
+**Stuck with no traffic after a cap freeze**: raise the cap, turn off Freeze
+connection, or reset usage. If the app is gone, run
+`sudo nft delete table inet v2tunnel_freeze`. The daemon removes this table
+when it starts and when you disconnect.
 
 ## Development
 

@@ -104,7 +104,9 @@ fn remote_dns(spec: &str) -> Result<Value> {
         None => ("udp".to_string(), spec),
     };
     if !matches!(kind.as_str(), "udp" | "tcp" | "tls" | "https") {
-        return Err(Error::InvalidSettings(format!("unsupported DNS scheme `{kind}`")));
+        return Err(Error::InvalidSettings(format!(
+            "unsupported DNS scheme `{kind}`"
+        )));
     }
     let (authority, path) = match rest.split_once('/') {
         Some((a, p)) => (a, Some(format!("/{p}"))),
@@ -141,7 +143,10 @@ fn split_host_port(authority: &str) -> Result<(String, Option<u16>)> {
             .ok_or_else(|| Error::InvalidSettings("bad IPv6 DNS address".into()))?;
         let port = after
             .strip_prefix(':')
-            .map(|p| p.parse().map_err(|_| Error::InvalidSettings("bad DNS port".into())))
+            .map(|p| {
+                p.parse()
+                    .map_err(|_| Error::InvalidSettings("bad DNS port".into()))
+            })
             .transpose()?;
         return Ok((host.to_string(), port));
     }
@@ -151,7 +156,10 @@ fn split_host_port(authority: &str) -> Result<(String, Option<u16>)> {
     match authority.rsplit_once(':') {
         Some((h, p)) => Ok((
             h.to_string(),
-            Some(p.parse().map_err(|_| Error::InvalidSettings("bad DNS port".into()))?),
+            Some(
+                p.parse()
+                    .map_err(|_| Error::InvalidSettings("bad DNS port".into()))?,
+            ),
         )),
         None => Ok((authority.to_string(), None)),
     }
@@ -159,7 +167,9 @@ fn split_host_port(authority: &str) -> Result<(String, Option<u16>)> {
 
 fn upstream_outbound(up: &UpstreamProxy) -> Result<Value> {
     if up.host.trim().is_empty() || up.port == 0 {
-        return Err(Error::InvalidSettings("proxy host and port are required".into()));
+        return Err(Error::InvalidSettings(
+            "proxy host and port are required".into(),
+        ));
     }
     let mut o = Map::new();
     o.insert("type".into(), json!("http"));
@@ -168,7 +178,10 @@ fn upstream_outbound(up: &UpstreamProxy) -> Result<Value> {
     o.insert("server_port".into(), json!(up.port));
     if let Some(u) = up.username.as_deref().filter(|s| !s.is_empty()) {
         o.insert("username".into(), json!(u));
-        o.insert("password".into(), json!(up.password.clone().unwrap_or_default()));
+        o.insert(
+            "password".into(),
+            json!(up.password.clone().unwrap_or_default()),
+        );
     }
     Ok(Value::Object(o))
 }
@@ -259,7 +272,10 @@ fn outbound(p: &Profile, tag: &str) -> Result<Map<String, Value>> {
         } => {
             o.insert("password".into(), json!(password));
             if let Some(pw) = obfs_password {
-                o.insert("obfs".into(), json!({ "type": "salamander", "password": pw }));
+                o.insert(
+                    "obfs".into(),
+                    json!({ "type": "salamander", "password": pw }),
+                );
             }
         }
     }
@@ -276,7 +292,10 @@ fn outbound(p: &Profile, tag: &str) -> Result<Map<String, Value>> {
     }
 
     if let Some(t) = transport_json(&p.transport) {
-        if matches!(p.protocol, Protocol::Shadowsocks { .. } | Protocol::Hysteria2 { .. }) {
+        if matches!(
+            p.protocol,
+            Protocol::Shadowsocks { .. } | Protocol::Hysteria2 { .. }
+        ) {
             return Err(Error::Unsupported(format!(
                 "{} does not support v2ray transports",
                 p.protocol.kind()
@@ -324,7 +343,10 @@ fn transport_json(t: &Transport) -> Option<Value> {
             }
             if let Some(ed) = early_data {
                 w.insert("max_early_data".into(), json!(ed));
-                w.insert("early_data_header_name".into(), json!("Sec-WebSocket-Protocol"));
+                w.insert(
+                    "early_data_header_name".into(),
+                    json!("Sec-WebSocket-Protocol"),
+                );
             }
             Value::Object(w)
         }
@@ -360,7 +382,10 @@ fn split_early_data(path: &str) -> (String, Option<u32>) {
             .split('&')
             .find_map(|kv| kv.strip_prefix("ed=").and_then(|v| v.parse().ok()));
         if ed.is_some() {
-            let rest: Vec<&str> = query.split('&').filter(|kv| !kv.starts_with("ed=")).collect();
+            let rest: Vec<&str> = query
+                .split('&')
+                .filter(|kv| !kv.starts_with("ed="))
+                .collect();
             let path = if rest.is_empty() {
                 base.to_string()
             } else {
@@ -406,7 +431,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("config.json");
         std::fs::write(&file, serde_json::to_vec_pretty(config).unwrap()).unwrap();
-        let out = Command::new(bin).arg("check").arg("-c").arg(&file).output().unwrap();
+        let out = Command::new(bin)
+            .arg("check")
+            .arg("-c")
+            .arg(&file)
+            .output()
+            .unwrap();
         std::fs::remove_dir_all(&dir).ok();
         assert!(
             out.status.success(),
@@ -512,13 +542,19 @@ mod tests {
     #[test]
     fn test_config_routes_each_listener_to_its_outbound() {
         let profiles: Vec<Profile> = LINKS.iter().map(|(_, l)| parse_link(l).unwrap()).collect();
-        let entries: Vec<(u16, &Profile)> =
-            profiles.iter().enumerate().map(|(i, p)| (20000 + i as u16, p)).collect();
+        let entries: Vec<(u16, &Profile)> = profiles
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (20000 + i as u16, p))
+            .collect();
         let (config, failed) = build_test_config(&entries, &Settings::default()).unwrap();
         assert!(failed.is_empty());
         assert_eq!(config["inbounds"].as_array().unwrap().len(), LINKS.len());
         assert_eq!(config["inbounds"][2]["listen_port"], 20002);
-        assert_eq!(config["route"]["rules"][2], json!({"inbound": "in-2", "outbound": "out-2"}));
+        assert_eq!(
+            config["route"]["rules"][2],
+            json!({"inbound": "in-2", "outbound": "out-2"})
+        );
         assert_eq!(config["outbounds"][2]["tag"], "out-2");
         sing_box_check(&config);
     }
@@ -526,8 +562,11 @@ mod tests {
     #[test]
     fn test_config_reports_quic_behind_proxy() {
         let profiles: Vec<Profile> = LINKS.iter().map(|(_, l)| parse_link(l).unwrap()).collect();
-        let entries: Vec<(u16, &Profile)> =
-            profiles.iter().enumerate().map(|(i, p)| (20000 + i as u16, p)).collect();
+        let entries: Vec<(u16, &Profile)> = profiles
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (20000 + i as u16, p))
+            .collect();
         let settings = Settings {
             upstream_proxy: Some(UpstreamProxy {
                 host: "10.0.0.1".into(),
@@ -563,7 +602,10 @@ mod tests {
     #[test]
     fn early_data_split() {
         assert_eq!(split_early_data("/ws?ed=2048"), ("/ws".into(), Some(2048)));
-        assert_eq!(split_early_data("/ws?a=1&ed=10"), ("/ws?a=1".into(), Some(10)));
+        assert_eq!(
+            split_early_data("/ws?a=1&ed=10"),
+            ("/ws?a=1".into(), Some(10))
+        );
         assert_eq!(split_early_data(""), ("/".into(), None));
     }
 }

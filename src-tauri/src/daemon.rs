@@ -19,14 +19,18 @@ pub async fn call(req: &Request) -> Result<Response, String> {
     let (read, mut write) = stream.into_split();
     let mut line = serde_json::to_string(req).map_err(|e| e.to_string())?;
     line.push('\n');
-    write.write_all(line.as_bytes()).await.map_err(|e| e.to_string())?;
+    write
+        .write_all(line.as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut reply = String::new();
     BufReader::new(read)
         .read_line(&mut reply)
         .await
         .map_err(|e| e.to_string())?;
-    let response: Response = serde_json::from_str(&reply).map_err(|e| format!("bad daemon reply: {e}"))?;
+    let response: Response =
+        serde_json::from_str(&reply).map_err(|e| format!("bad daemon reply: {e}"))?;
     match response {
         Response::Error { message } => Err(message),
         other => Ok(other),

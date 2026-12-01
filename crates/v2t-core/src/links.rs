@@ -54,6 +54,24 @@ pub fn parse_subscription(content: &str, group: Option<&str>) -> (Vec<Profile>, 
     (profiles, errors)
 }
 
+/// Keep ids of servers that are still in the subscription. A server matches when
+/// its name, host, and port are unchanged. Each existing id is used at most once.
+pub fn reuse_profile_ids(existing: &[Profile], mut incoming: Vec<Profile>) -> Vec<Profile> {
+    let mut used = std::collections::HashSet::new();
+    for profile in &mut incoming {
+        if let Some(old) = existing.iter().find(|candidate| {
+            !used.contains(&candidate.id)
+                && candidate.name == profile.name
+                && candidate.server == profile.server
+                && candidate.port == profile.port
+        }) {
+            profile.id = old.id.clone();
+            used.insert(old.id.clone());
+        }
+    }
+    incoming
+}
+
 fn truncate(s: &str, n: usize) -> String {
     match s.char_indices().nth(n) {
         Some((i, _)) => format!("{}...", &s[..i]),
@@ -199,7 +217,11 @@ fn parse_vless(link: &str) -> Result<Profile> {
     if u.user.is_empty() {
         return Err(Error::InvalidLink("missing uuid".into()));
     }
-    let security = u.query.get("security").map(String::as_str).unwrap_or("none");
+    let security = u
+        .query
+        .get("security")
+        .map(String::as_str)
+        .unwrap_or("none");
     Ok(Profile {
         id: new_id(),
         name: u.name,
@@ -286,7 +308,8 @@ fn parse_shadowsocks(link: &str) -> Result<Profile> {
             (user, hp.to_string())
         }
         None => {
-            let full = decode_base64(body).ok_or_else(|| Error::InvalidLink("bad ss body".into()))?;
+            let full =
+                decode_base64(body).ok_or_else(|| Error::InvalidLink("bad ss body".into()))?;
             let (user, hp) = full
                 .rsplit_once('@')
                 .ok_or_else(|| Error::InvalidLink("missing host".into()))?;
@@ -299,7 +322,10 @@ fn parse_shadowsocks(link: &str) -> Result<Profile> {
     let (host, port) = hostport
         .rsplit_once(':')
         .ok_or_else(|| Error::InvalidLink("missing port".into()))?;
-    let host = host.trim_start_matches('[').trim_end_matches(']').to_string();
+    let host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_string();
     let port: u16 = port
         .parse()
         .map_err(|_| Error::InvalidLink("bad port".into()))?;
@@ -354,7 +380,9 @@ fn parse_vmess(link: &str) -> Result<Profile> {
             q.insert(qk.to_string(), val);
         }
     }
-    if v.get("allowInsecure").is_some_and(|a| a == true || a == "1" || a == "true") {
+    if v.get("allowInsecure")
+        .is_some_and(|a| a == true || a == "1" || a == "true")
+    {
         q.insert("allowInsecure".into(), "1".into());
     }
     let tls = tls_from(&q, field("tls").as_deref().unwrap_or("none"))?;
@@ -482,10 +510,7 @@ mod tests {
                 host: Some("h.example.com".into())
             }
         );
-        assert_eq!(
-            p.tls.unwrap().server_name.as_deref(),
-            Some("s.example.com")
-        );
+        assert_eq!(p.tls.unwrap().server_name.as_deref(), Some("s.example.com"));
     }
 
     #[test]
@@ -602,7 +627,8 @@ mod tests {
 
     #[test]
     fn pin_server_ip_keeps_hostname() {
-        let mut p = parse_link("vless://u@cdn.example.com:443?security=tls&type=ws&path=/w").unwrap();
+        let mut p =
+            parse_link("vless://u@cdn.example.com:443?security=tls&type=ws&path=/w").unwrap();
         p.pin_server_ip("9.9.9.9".parse().unwrap());
         assert_eq!(p.server, "9.9.9.9");
         assert_eq!(
@@ -616,5 +642,52 @@ mod tests {
                 host: Some("cdn.example.com".into())
             }
         );
+    }
+
+    #[test]
+    fn subscription_update_reuses_matching_ids_and_drops_removed_servers() {
+        let url = "https://example.com/sub";
+        let mut kept = parse_link("trojan://p@a.example:443#Alpha").unwrap();
+        kept.id = "keep".into();
+        kept.group = Some(url.into());
+        let mut gone = parse_link("trojan://p@b.example:443#Beta").unwrap();
+        gone.id = "gone".into();
+        gone.group = Some(url.into());
+
+        let (incoming, errors) = parse_subscription(
+            "trojan://p@a.example:443#Alpha\ntrojan://p@c.example:443#Gamma\n",
+            Some(url),
+        );
+        assert!(errors.is_empty());
+        let incoming = reuse_profile_ids(&[kept.clone(), gone.clone()], incoming);
+
+        let mut profiles = vec![kept, gone];
+        profiles.retain(|p| p.group.as_deref() != Some(url));
+        profiles.extend(incoming);
+
+        assert_eq!(profiles.len(), 2);
+        assert!(profiles.iter().any(|p| p.id == "keep" && p.name == "Alpha"));
+        assert!(profiles.iter().all(|p| p.id != "gone"));
+        assert!(profiles.iter().any(|p| p.name == "Gamma" && p.id != "keep"));
+    }
+
+    #[test]
+    fn reuse_profile_ids_uses_each_existing_id_once() {
+        let mut first = parse_link("trojan://p@a.example:443#Same").unwrap();
+        first.id = "one".into();
+        let mut second = parse_link("trojan://p@a.example:443#Same").unwrap();
+        second.id = "two".into();
+        let (incoming, _) = parse_subscription(
+            "trojan://p@a.example:443#Same\ntrojan://p@a.example:443#Same\n",
+            None,
+        );
+        let ids: Vec<_> = reuse_profile_ids(&[first, second], incoming)
+            .into_iter()
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(ids.len(), 2);
+        assert!(ids.contains(&"one".to_string()));
+        assert!(ids.contains(&"two".to_string()));
+        assert_ne!(ids[0], ids[1]);
     }
 }

@@ -12,3 +12,4 @@ tokio.workspace = true
 anyhow = "1"
 nix = { version = "0.30", features = ["user", "fs", "signal"] }
 rand = "0.9"
+ureq = { version = "3", features = ["json"] }

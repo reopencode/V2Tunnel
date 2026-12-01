@@ -38,6 +38,18 @@ pub enum Request {
         profile: Box<Profile>,
         settings: Box<Settings>,
     },
+    /// Replace the traffic caps used by the running daemon. Byte limits, `0` = off.
+    SetTrafficPolicy {
+        limit_total: u64,
+        limit_up: u64,
+        limit_down: u64,
+        freeze: bool,
+    },
+    /// Zero the persisted all-time counters. The current sing-box sample is kept
+    /// so those bytes are not counted again.
+    ResetTraffic,
+    /// Latest session, all-time, and per-flow counters.
+    Traffic,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,6 +76,7 @@ pub enum Response {
     Logs { lines: Vec<LogLine> },
     Ping { results: Vec<PingResult> },
     Tests { results: Vec<TestResult> },
+    Traffic(TrafficReport),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +99,50 @@ pub struct Status {
     pub last_error: Option<String>,
     /// Clash API endpoint for live traffic stats while connected.
     pub clash_api: Option<ClashApi>,
+    /// Packets on the TUN are dropped because a traffic cap was reached.
+    #[serde(default)]
+    pub frozen: bool,
+}
+
+/// Caps compared against all-time bytes. A limit of `0` is off.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrafficPolicy {
+    pub limit_total: u64,
+    pub limit_up: u64,
+    pub limit_down: u64,
+    pub freeze: bool,
+}
+
+impl TrafficPolicy {
+    pub fn from_settings(settings: &Settings) -> Self {
+        const MB: u64 = 1024 * 1024;
+        Self {
+            limit_total: settings.traffic_limit_total_mb.saturating_mul(MB),
+            limit_up: settings.traffic_limit_upload_mb.saturating_mul(MB),
+            limit_down: settings.traffic_limit_download_mb.saturating_mul(MB),
+            freeze: settings.freeze_on_limit,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FlowTraffic {
+    pub id: String,
+    pub host: String,
+    pub network: String,
+    pub upload: u64,
+    pub download: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrafficReport {
+    pub session_up: u64,
+    pub session_down: u64,
+    pub all_up: u64,
+    pub all_down: u64,
+    pub frozen: bool,
+    pub warning: Option<String>,
+    pub connections: Vec<FlowTraffic>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

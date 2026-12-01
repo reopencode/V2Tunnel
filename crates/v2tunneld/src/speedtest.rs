@@ -62,7 +62,10 @@ fn free_ports(n: usize) -> Result<Vec<u16>> {
     let listeners = (0..n)
         .map(|_| std::net::TcpListener::bind("127.0.0.1:0"))
         .collect::<std::io::Result<Vec<_>>>()?;
-    listeners.iter().map(|l| Ok(l.local_addr()?.port())).collect()
+    listeners
+        .iter()
+        .map(|l| Ok(l.local_addr()?.port()))
+        .collect()
 }
 
 impl Tester {
@@ -116,8 +119,15 @@ impl Tester {
             }
             if started.elapsed() > STARTUP_TIMEOUT {
                 let mut err = String::new();
-                let _ = tokio::time::timeout(Duration::from_millis(200), stderr.read_to_string(&mut err)).await;
-                bail!("test engine did not start: {}", err.lines().last().unwrap_or("timeout"));
+                let _ = tokio::time::timeout(
+                    Duration::from_millis(200),
+                    stderr.read_to_string(&mut err),
+                )
+                .await;
+                bail!(
+                    "test engine did not start: {}",
+                    err.lines().last().unwrap_or("timeout")
+                );
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
@@ -129,11 +139,18 @@ impl Tester {
         Ok((Some(instance), usable, failed))
     }
 
-    pub async fn real_delay(&self, profiles: Vec<Profile>, settings: Settings) -> Result<Vec<TestResult>> {
+    pub async fn real_delay(
+        &self,
+        profiles: Vec<Profile>,
+        settings: Settings,
+    ) -> Result<Vec<TestResult>> {
         let (instance, usable, failed) = self.start(&profiles, &settings).await?;
         let mut results: Vec<TestResult> = failed
             .into_iter()
-            .map(|(id, e)| TestResult { error: Some(e), ..result(&id) })
+            .map(|(id, e)| TestResult {
+                error: Some(e),
+                ..result(&id)
+            })
             .collect();
 
         let limit = Arc::new(Semaphore::new(DELAY_CONCURRENCY));
@@ -148,8 +165,14 @@ impl Tester {
                     outcome = measure_delay(port).await;
                 }
                 match outcome {
-                    Ok(ms) => TestResult { delay_ms: Some(ms), ..result(&id) },
-                    Err(e) => TestResult { error: Some(format!("{e:#}")), ..result(&id) },
+                    Ok(ms) => TestResult {
+                        delay_ms: Some(ms),
+                        ..result(&id)
+                    },
+                    Err(e) => TestResult {
+                        error: Some(format!("{e:#}")),
+                        ..result(&id)
+                    },
                 }
             });
         }
@@ -164,9 +187,14 @@ impl Tester {
 
     pub async fn speed(&self, profile: Profile, settings: Settings) -> Result<TestResult> {
         let id = profile.id.clone();
-        let (instance, usable, failed) = self.start(std::slice::from_ref(&profile), &settings).await?;
+        let (instance, usable, failed) = self
+            .start(std::slice::from_ref(&profile), &settings)
+            .await?;
         if let Some((_, e)) = failed.into_iter().next() {
-            return Ok(TestResult { error: Some(e), ..result(&id) });
+            return Ok(TestResult {
+                error: Some(e),
+                ..result(&id)
+            });
         }
         let port = usable[0].1;
         let outcome = measure_speed(port).await;
@@ -177,7 +205,10 @@ impl Tester {
                 mbps: Some(mbps),
                 ..result(&id)
             },
-            Err(e) => TestResult { error: Some(format!("{e:#}")), ..result(&id) },
+            Err(e) => TestResult {
+                error: Some(format!("{e:#}")),
+                ..result(&id)
+            },
         })
     }
 }
@@ -202,7 +233,10 @@ async fn request(port: u16, host: &str, path: &str) -> Result<(TcpStream, usize,
         }
         head.extend_from_slice(&buf[..n]);
         if let Some(end) = head.windows(4).position(|w| w == b"\r\n\r\n") {
-            let status_line = String::from_utf8_lossy(&head[..head.iter().position(|&b| b == b'\r').unwrap_or(0)]).to_string();
+            let status_line = String::from_utf8_lossy(
+                &head[..head.iter().position(|&b| b == b'\r').unwrap_or(0)],
+            )
+            .to_string();
             let code: u16 = status_line
                 .split_whitespace()
                 .nth(1)
@@ -224,9 +258,10 @@ async fn request(port: u16, host: &str, path: &str) -> Result<(TcpStream, usize,
 }
 
 async fn measure_delay(port: u16) -> Result<u32> {
-    let (_, _, elapsed) = tokio::time::timeout(DELAY_TIMEOUT, request(port, DELAY_HOST, DELAY_PATH))
-        .await
-        .map_err(|_| anyhow!("timeout"))??;
+    let (_, _, elapsed) =
+        tokio::time::timeout(DELAY_TIMEOUT, request(port, DELAY_HOST, DELAY_PATH))
+            .await
+            .map_err(|_| anyhow!("timeout"))??;
     Ok(elapsed.as_millis().min(u32::MAX as u128) as u32)
 }
 

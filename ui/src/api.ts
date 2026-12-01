@@ -10,6 +10,7 @@ export interface Status {
   profile_name: string | null;
   connected_since: number | null;
   last_error: string | null;
+  frozen: boolean;
 }
 
 export interface Profile {
@@ -41,6 +42,29 @@ export interface Settings {
   start_on_boot: boolean;
   auto_connect: boolean;
   last_profile: string | null;
+  /** Megabytes. `0` means no cap. */
+  traffic_limit_total_mb: number;
+  traffic_limit_upload_mb: number;
+  traffic_limit_download_mb: number;
+  freeze_on_limit: boolean;
+}
+
+export interface FlowTraffic {
+  id: string;
+  host: string;
+  network: string;
+  upload: number;
+  download: number;
+}
+
+export interface TrafficReport {
+  session_up: number;
+  session_down: number;
+  all_up: number;
+  all_down: number;
+  frozen: boolean;
+  warning: string | null;
+  connections: FlowTraffic[];
 }
 
 export interface ImportReport {
@@ -94,6 +118,7 @@ export const api = {
   pingAll: () => invoke<{ id: string; ms: number | null }[]>("ping_all"),
   realDelay: (ids: string[]) => invoke<TestResult[]>("real_delay", { ids }),
   speedTest: (id: string) => invoke<TestResult>("speed_test", { id }),
-  traffic: () => invoke<{ up_total: number; down_total: number } | null>("traffic"),
+  traffic: () => invoke<TrafficReport>("traffic"),
+  resetTraffic: () => invoke<void>("reset_traffic"),
   publicIp: () => invoke<string>("public_ip"),
 };

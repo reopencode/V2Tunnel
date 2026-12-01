@@ -218,6 +218,54 @@ main {
   padding: 8px 12px;
   font-variant-numeric: tabular-nums;
 }
+.rates.totals > div strong {
+  display: block;
+}
+.traffic-warn {
+  background: #3b2a12;
+  border: 1px solid #92400e;
+  color: #fde68a;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.traffic-warn.frozen {
+  background: #3b1520;
+  border-color: #7f1d1d;
+  color: #fecaca;
+}
+.flows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  height: 360px;
+  overflow: auto;
+}
+.flows li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.flows li:last-child {
+  border-bottom: none;
+}
+.flow-host {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flow-host small {
+  display: inline;
+  margin-left: 6px;
+}
 
 .location-card {
   margin-top: auto;
@@ -262,6 +310,11 @@ main {
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+}
+.group header .actions {
+  display: flex;
+  gap: 10px;
+  text-transform: none;
 }
 .group ul {
   list-style: none;

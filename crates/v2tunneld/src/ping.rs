@@ -19,7 +19,8 @@ pub fn default_interface() -> Option<String> {
         .skip(1)
         .filter_map(|line| {
             let cols: Vec<&str> = line.split_whitespace().collect();
-            let (iface, dest, mask, metric) = (cols.first()?, cols.get(1)?, cols.get(7)?, cols.get(6)?);
+            let (iface, dest, mask, metric) =
+                (cols.first()?, cols.get(1)?, cols.get(7)?, cols.get(6)?);
             (*dest == "00000000" && *mask == "00000000" && *iface != TUN_INTERFACE)
                 .then(|| (metric.parse::<u32>().unwrap_or(u32::MAX), iface.to_string()))
         })
@@ -29,14 +30,25 @@ pub fn default_interface() -> Option<String> {
 
 async fn ping_one(target: PingTarget, iface: Option<String>) -> PingResult {
     let ms = async {
-        let addr: SocketAddr = lookup_host((target.host.as_str(), target.port)).await.ok()?.next()?;
-        let socket = if addr.is_ipv4() { TcpSocket::new_v4() } else { TcpSocket::new_v6() }.ok()?;
+        let addr: SocketAddr = lookup_host((target.host.as_str(), target.port))
+            .await
+            .ok()?
+            .next()?;
+        let socket = if addr.is_ipv4() {
+            TcpSocket::new_v4()
+        } else {
+            TcpSocket::new_v6()
+        }
+        .ok()?;
         if let Some(iface) = iface.as_ref().filter(|_| !addr.ip().is_loopback()) {
             // Needs CAP_NET_RAW; without it we fall back to the routed path.
             let _ = socket.bind_device(Some(iface.as_bytes()));
         }
         let start = Instant::now();
-        tokio::time::timeout(TIMEOUT, socket.connect(addr)).await.ok()?.ok()?;
+        tokio::time::timeout(TIMEOUT, socket.connect(addr))
+            .await
+            .ok()?
+            .ok()?;
         Some(start.elapsed().as_millis().min(u32::MAX as u128) as u32)
     }
     .await;

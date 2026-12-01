@@ -30,9 +30,17 @@ async fn toggle(app: AppHandle) {
     let result = if connected {
         commands::disconnect().await.map(|_| ())
     } else {
-        let last = app.state::<AppStore>().lock().unwrap().settings.last_profile.clone();
+        let last = app
+            .state::<AppStore>()
+            .lock()
+            .unwrap()
+            .settings
+            .last_profile
+            .clone();
         match last {
-            Some(id) => commands::connect_profile(&app.state::<AppStore>(), &id).await.map(|_| ()),
+            Some(id) => commands::connect_profile(&app.state::<AppStore>(), &id)
+                .await
+                .map(|_| ()),
             None => {
                 show_window(&app);
                 Err("Pick a location first".into())
@@ -48,7 +56,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&show, &toggle_item, &PredefinedMenuItem::separator(app)?, &quit],
+        &[
+            &show,
+            &toggle_item,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
     )?;
 
     let mut tray = TrayIconBuilder::with_id("main")
@@ -132,6 +145,7 @@ fn main() {
             commands::real_delay,
             commands::speed_test,
             commands::traffic,
+            commands::reset_traffic,
             commands::public_ip,
         ])
         .run(tauri::generate_context!())
