@@ -133,7 +133,7 @@ export default function Home(props: Props) {
       )}
 
       {traffic && (
-        <section className="rates totals">
+        <section className={`rates totals${connected ? "" : " solo"}`}>
           {connected && (
             <div>
               <small>This connection</small>

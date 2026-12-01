@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { api, type FlowTraffic, type LogLine, type Settings, type UpstreamProxy } from "../api";
 import { formatBytes } from "../format";
 
-type Tab = "general" | "connection" | "proxy" | "connections" | "logs";
+type Tab = "general" | "network" | "traffic" | "proxy" | "connections" | "logs" | "about";
+
+const FALLBACK_VERSION = "0.1.2";
 
 interface Props {
   settings: Settings;
@@ -38,21 +40,30 @@ export default function SettingsView({ settings, onSave }: Props) {
         {(
           [
             ["general", "General"],
-            ["connection", "Connection"],
-            ["proxy", "Proxy Settings"],
+            ["network", "Network"],
+            ["traffic", "Traffic"],
+            ["proxy", "Proxy"],
             ["connections", "Connections"],
             ["logs", "Logs"],
+            ["about", "About"],
           ] as const
         ).map(([id, label]) => (
-          <button key={id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>
-            {label}
+          <button
+            key={id}
+            className={tab === id ? "on" : ""}
+            aria-label={label}
+            data-label={label}
+            onClick={() => setTab(id)}
+          >
+            <TabIcon name={id} />
           </button>
         ))}
       </nav>
+      <div className="settings-pane">
       {error && <div className="error inline">{error}</div>}
 
       {tab === "general" && (
-        <div className="panel">
+        <div className="setting-list">
           <Toggle
             label="Start on boot"
             hint="Launch V2Tunnel minimized to the tray when you log in."
@@ -68,22 +79,123 @@ export default function SettingsView({ settings, onSave }: Props) {
         </div>
       )}
 
-      {tab === "connection" && <ConnectionTab settings={settings} save={save} onResetUsage={resetUsage} />}
+      {tab === "network" && <NetworkTab settings={settings} save={save} />}
+      {tab === "traffic" && <TrafficTab settings={settings} save={save} onResetUsage={resetUsage} />}
       {tab === "proxy" && <ProxyTab settings={settings} save={save} />}
       {tab === "connections" && <ConnectionsTab />}
       {tab === "logs" && <LogsTab />}
+      {tab === "about" && <AboutTab />}
+      </div>
     </div>
+  );
+}
+
+function AboutTab() {
+  const [version, setVersion] = useState(FALLBACK_VERSION);
+
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    import("@tauri-apps/api/app")
+      .then((mod) => mod.getVersion())
+      .then(setVersion)
+      .catch(() => {});
+  }, []);
+
+  return (
+    <div className="panel about">
+      <h2>V2Tunnel</h2>
+      <p>Version {version}</p>
+      <p className="hint">System-wide v2ray tunnel for Linux. TCP, UDP, and DNS go through the tunnel.</p>
+    </div>
+  );
+}
+
+function TabIcon({ name }: { name: Tab }) {
+  const p = {
+    width: 18,
+    height: 18,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.8,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  if (name === "general") {
+    return (
+      <svg {...p}>
+        <path d="M4 7h16M4 12h16M4 17h16" />
+        <circle cx="8" cy="7" r="2.1" fill="currentColor" stroke="none" />
+        <circle cx="15" cy="12" r="2.1" fill="currentColor" stroke="none" />
+        <circle cx="10" cy="17" r="2.1" fill="currentColor" stroke="none" />
+      </svg>
+    );
+  }
+  if (name === "network") {
+    return (
+      <svg {...p}>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M3 12h18M12 3c2.6 2.7 3.9 5.8 3.9 9s-1.3 6.3-3.9 9c-2.6-2.7-3.9-5.8-3.9-9s1.3-6.3 3.9-9z" />
+      </svg>
+    );
+  }
+  if (name === "traffic") {
+    return (
+      <svg {...p}>
+        <path d="M4 19V10M10 19V5M16 19v-7M20 19H4" />
+      </svg>
+    );
+  }
+  if (name === "proxy") {
+    return (
+      <svg {...p}>
+        <path d="M6 4h12v6H6zM8 10v2M16 10v2M7 14h10v6H7z" />
+      </svg>
+    );
+  }
+  if (name === "connections") {
+    return (
+      <svg {...p}>
+        <circle cx="6" cy="7" r="2.2" />
+        <circle cx="18" cy="7" r="2.2" />
+        <circle cx="12" cy="17" r="2.2" />
+        <path d="M8 8.2 10.6 15.2M16 8.2 13.4 15.2M8.2 7h7.6" />
+      </svg>
+    );
+  }
+  if (name === "logs") {
+    return (
+      <svg {...p}>
+        <path d="M7 3h8l4 4v14H7z" />
+        <path d="M15 3v4h4M9 12h6M9 16h6" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...p}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v6" />
+      <circle cx="12" cy="8" r="0.8" fill="currentColor" stroke="none" />
+    </svg>
   );
 }
 
 function Toggle(props: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="toggle">
-      <div>
+    <label className="setting-row">
+      <div className="setting-text">
         <strong>{props.label}</strong>
         {props.hint && <small>{props.hint}</small>}
       </div>
-      <input type="checkbox" checked={props.value} onChange={(e) => props.onChange(e.target.checked)} />
+      <span className={props.value ? "switch on" : "switch"}>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={props.value}
+          onChange={(e) => props.onChange(e.target.checked)}
+        />
+      </span>
     </label>
   );
 }
@@ -94,7 +206,46 @@ function parseMb(value: string): number {
   return Math.floor(n);
 }
 
-function ConnectionTab({
+function NetworkTab({ settings, save }: { settings: Settings; save: (s: Settings) => Promise<void> }) {
+  const [dns, setDns] = useState(settings.dns_server);
+
+  return (
+    <div className="panel">
+      <div className="setting-list">
+        <Toggle
+          label="Firewall (kill switch)"
+          hint="If the tunnel drops, block all traffic until it reconnects or you disconnect."
+          value={settings.kill_switch}
+          onChange={(v) => save({ ...settings, kill_switch: v })}
+        />
+        <Toggle
+          label="Allow LAN traffic"
+          hint="Keep printers, NAS and other local devices reachable."
+          value={settings.bypass_lan}
+          onChange={(v) => save({ ...settings, bypass_lan: v })}
+        />
+        <div className="setting-row stack">
+          <div className="setting-text">
+            <strong>DNS server</strong>
+            <small>Resolved through the tunnel. Examples: https://1.1.1.1/dns-query, tls://8.8.8.8, 9.9.9.9</small>
+          </div>
+          <div className="setting-control">
+            <input value={dns} onChange={(e) => setDns(e.target.value)} />
+            <button
+              disabled={!dns.trim() || dns === settings.dns_server}
+              onClick={() => save({ ...settings, dns_server: dns.trim() })}
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      </div>
+      <p className="hint">DNS, firewall, and LAN changes apply on the next connect.</p>
+    </div>
+  );
+}
+
+function TrafficTab({
   settings,
   save,
   onResetUsage,
@@ -103,7 +254,6 @@ function ConnectionTab({
   save: (s: Settings) => Promise<void>;
   onResetUsage: () => Promise<void>;
 }) {
-  const [dns, setDns] = useState(settings.dns_server);
   const [total, setTotal] = useState(String(settings.traffic_limit_total_mb));
 
   useEffect(() => {
@@ -126,57 +276,43 @@ function ConnectionTab({
   const limitsUnchanged = totalMb === settings.traffic_limit_total_mb;
 
   return (
-    <div className="panel">
-      <Toggle
-        label="Firewall (kill switch)"
-        hint="If the tunnel drops, block all traffic until it reconnects or you disconnect."
-        value={settings.kill_switch}
-        onChange={(v) => save({ ...settings, kill_switch: v })}
-      />
-      <Toggle
-        label="Allow LAN traffic"
-        hint="Keep printers, NAS and other local devices reachable."
-        value={settings.bypass_lan}
-        onChange={(v) => save({ ...settings, bypass_lan: v })}
-      />
-      <label className="field">
-        DNS server
-        <small>Resolved through the tunnel. Examples: https://1.1.1.1/dns-query, tls://8.8.8.8, 9.9.9.9</small>
-        <div className="inline-form">
-          <input value={dns} onChange={(e) => setDns(e.target.value)} />
-          <button disabled={!dns.trim() || dns === settings.dns_server} onClick={() => save({ ...settings, dns_server: dns.trim() })}>
+    <div className="setting-list">
+      <div className="setting-row stack">
+        <div className="setting-text">
+          <strong>Total limit (MB)</strong>
+          <small>Upload plus download. 0 means no limit. You can change this at any time.</small>
+        </div>
+        <div className="setting-control">
+          <input inputMode="numeric" value={total} onChange={(e) => setTotal(e.target.value)} />
+          <button
+            className="primary"
+            disabled={limitsUnchanged}
+            onClick={() =>
+              save({
+                ...settings,
+                traffic_limit_total_mb: totalMb,
+                traffic_limit_upload_mb: 0,
+                traffic_limit_download_mb: 0,
+              })
+            }
+          >
             Save
           </button>
         </div>
-      </label>
-      <p className="hint">DNS, firewall, and LAN changes apply on the next connect.</p>
-
-      <label className="field">
-        Total limit (MB)
-        <small>Upload plus download. 0 means no limit. You can change this at any time.</small>
-        <input inputMode="numeric" value={total} onChange={(e) => setTotal(e.target.value)} />
-      </label>
-      <button
-        className="primary"
-        disabled={limitsUnchanged}
-        onClick={() =>
-          save({
-            ...settings,
-            traffic_limit_total_mb: totalMb,
-            traffic_limit_upload_mb: 0,
-            traffic_limit_download_mb: 0,
-          })
-        }
-      >
-        Save limits
-      </button>
+      </div>
       <Toggle
         label="Freeze connection"
         hint="When a limit is reached, warn and stop send and receive until you raise it, turn this off, or reset usage."
         value={settings.freeze_on_limit}
         onChange={(v) => save({ ...settings, freeze_on_limit: v })}
       />
-      <button onClick={onResetUsage}>Reset usage</button>
+      <div className="setting-row">
+        <div className="setting-text">
+          <strong>Reset usage</strong>
+          <small>Set all-time upload and download back to zero.</small>
+        </div>
+        <button onClick={onResetUsage}>Reset</button>
+      </div>
     </div>
   );
 }

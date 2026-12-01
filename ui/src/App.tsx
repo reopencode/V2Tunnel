@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LogicalSize } from "@tauri-apps/api/dpi";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, onTunnelChanged, type Profile, type Settings, type Status, type TestInfo } from "./api";
 import Home from "./views/Home";
 import Locations from "./views/Locations";
@@ -6,6 +8,9 @@ import SettingsView from "./views/Settings";
 import ImportView from "./views/Import";
 
 export type View = "home" | "locations" | "settings" | "import";
+
+const HOME_SIZE = new LogicalSize(360, 560);
+const SETTINGS_SIZE = new LogicalSize(720, 600);
 
 const IDLE: Status = {
   state: "disconnected",
@@ -65,6 +70,14 @@ export default function App() {
       unlisten();
     };
   }, [reload, refreshStatus]);
+
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    const size = view === "settings" ? SETTINGS_SIZE : HOME_SIZE;
+    getCurrentWindow()
+      .setSize(size)
+      .catch(() => {});
+  }, [view]);
 
   const selected =
     profiles.find((p) => p.id === (status.profile_id ?? settings?.last_profile)) ?? profiles[0] ?? null;

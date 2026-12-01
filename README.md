@@ -85,7 +85,7 @@ downloads the pinned sing-box release into `vendor/` and checks its SHA256 hash.
 ## Install
 
 ```bash
-sudo apt install ./target/release/bundle/deb/V2Tunnel_0.1.1_amd64.deb
+sudo apt install ./target/release/bundle/deb/V2Tunnel_0.1.2_amd64.deb
 ```
 
 The installer:
