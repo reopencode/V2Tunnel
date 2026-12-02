@@ -49,6 +49,13 @@ pub fn build_config(profile: &Profile, settings: &Settings, opts: &BuildOptions)
     if settings.bypass_lan {
         route_rules.push(json!({ "ip_is_private": true, "outbound": DIRECT_TAG }));
     }
+    // Chrome opens Google over QUIC. VLESS Vision and several other outbounds
+    // cannot carry that UDP, and the failed session shows up as
+    // ERR_QUIC_PROTOCOL_ERROR instead of falling back to TCP. Reject it so the
+    // browser retries the same navigation over HTTPS. The port rule covers
+    // packets sniff does not classify.
+    route_rules.push(json!({ "protocol": "quic", "action": "reject" }));
+    route_rules.push(json!({ "network": "udp", "port": 443, "action": "reject" }));
 
     let mut config = json!({
         "log": {
@@ -61,13 +68,19 @@ pub fn build_config(profile: &Profile, settings: &Settings, opts: &BuildOptions)
                 remote_dns(&settings.dns_server)?
             ],
             "final": "remote",
-            "strategy": "prefer_ipv4"
+            // prefer_ipv4 still answers AAAA. Chrome then connects to Google
+            // over IPv6, the egress closes that TLS handshake, and the browser
+            // shows ERR_CONNECTION_CLOSED. ipv4_only drops AAAA answers.
+            "strategy": "ipv4_only"
         },
         "inbounds": [{
             "type": "tun",
             "tag": "tun-in",
             "interface_name": TUN_INTERFACE,
-            "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
+            // No IPv6 address: with strict_route, sing-box marks IPv6
+            // unreachable instead of accepting it and closing it mid-handshake.
+            // Cached AAAA results then fail immediately and Chrome uses IPv4.
+            "address": ["172.19.0.1/30"],
             "mtu": 9000,
             "auto_route": true,
             "strict_route": true,
@@ -488,6 +501,43 @@ mod tests {
             "vless://11111111-2222-3333-4444-555555555555@1.2.3.4:80?type=httpupgrade&path=%2Fup&host=h.example.com#U",
         ),
     ];
+
+    #[test]
+    fn tunnel_is_ipv4_only() {
+        let profile = parse_link(LINKS[0].1).unwrap();
+        let config = build_config(&profile, &Settings::default(), &opts()).unwrap();
+        assert_eq!(config["dns"]["strategy"], "ipv4_only");
+        assert_eq!(config["inbounds"][0]["address"], json!(["172.19.0.1/30"]));
+    }
+
+    #[test]
+    fn quic_is_rejected_after_sniff() {
+        let profile = parse_link(LINKS[0].1).unwrap();
+        let config = build_config(&profile, &Settings::default(), &opts()).unwrap();
+        assert_eq!(
+            config["route"]["rules"],
+            json!([
+                { "action": "sniff" },
+                { "protocol": "dns", "action": "hijack-dns" },
+                { "ip_is_private": true, "outbound": "direct" },
+                { "protocol": "quic", "action": "reject" },
+                { "network": "udp", "port": 443, "action": "reject" }
+            ])
+        );
+
+        let mut settings = Settings::default();
+        settings.bypass_lan = false;
+        let config = build_config(&profile, &settings, &opts()).unwrap();
+        assert_eq!(
+            config["route"]["rules"],
+            json!([
+                { "action": "sniff" },
+                { "protocol": "dns", "action": "hijack-dns" },
+                { "protocol": "quic", "action": "reject" },
+                { "network": "udp", "port": 443, "action": "reject" }
+            ])
+        );
+    }
 
     #[test]
     fn all_protocols_pass_sing_box_check() {

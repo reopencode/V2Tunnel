@@ -14,7 +14,7 @@
         "type": "https"
       }
     ],
-    "strategy": "prefer_ipv4"
+    "strategy": "ipv4_only"
   },
   "experimental": {
     "clash_api": {
@@ -25,8 +25,7 @@
   "inbounds": [
     {
       "address": [
-        "172.19.0.1/30",
-        "fdfe:dcba:9876::1/126"
+        "172.19.0.1/30"
       ],
       "auto_route": true,
       "interface_name": "v2t0",
@@ -77,6 +76,15 @@
       {
         "ip_is_private": true,
         "outbound": "direct"
+      },
+      {
+        "action": "reject",
+        "protocol": "quic"
+      },
+      {
+        "action": "reject",
+        "network": "udp",
+        "port": 443
       }
     ]
   }
