@@ -4,6 +4,12 @@ A Linux desktop app that tunnels **all system traffic** through v2ray servers,
 using [sing-box](https://github.com/SagerNet/sing-box) in TUN mode. Apps need no
 proxy settings: TCP, UDP and DNS all go through the tunnel.
 
+<p align="center">
+  <img src="docs/screenshots/off.png" width="280" alt="Main window while disconnected: OFF, all-time traffic, and the selected location">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/on.png" width="280" alt="Main window while connected: ON, live speeds, this connection, and the current location">
+</p>
+
 ## Features
 
 - **System-wide tunnel**: a TUN interface (`v2t0`) with strict routing, so no
