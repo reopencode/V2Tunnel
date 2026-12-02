@@ -97,6 +97,7 @@ fn main() {
     let start_minimized = std::env::args().any(|a| a == "--minimized");
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .manage::<AppStore>(Mutex::new(store::Store::open()))
         .setup(move |app| {
             build_tray(app.handle())?;

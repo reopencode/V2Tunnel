@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { api, type FlowTraffic, type LogLine, type Settings, type UpstreamProxy } from "../api";
 import { formatBytes } from "../format";
 
 type Tab = "general" | "network" | "traffic" | "proxy" | "connections" | "logs" | "about";
 
 const FALLBACK_VERSION = "0.1.2";
+const REPO_URL = "https://github.com/reopencode/V2Tunnel";
 
 interface Props {
   settings: Settings;
@@ -101,11 +102,27 @@ function AboutTab() {
       .catch(() => {});
   }, []);
 
+  const openRepo = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    if ("__TAURI_INTERNALS__" in window) {
+      import("@tauri-apps/plugin-opener")
+        .then((mod) => mod.openUrl(REPO_URL))
+        .catch(() => {});
+      return;
+    }
+    window.open(REPO_URL, "_blank", "noopener,noreferrer");
+  };
+
   return (
     <div className="panel about">
       <h2>V2Tunnel</h2>
       <p>Version {version}</p>
       <p className="hint">System-wide v2ray tunnel for Linux. TCP, UDP, and DNS go through the tunnel.</p>
+      <p>
+        <a href={REPO_URL} onClick={openRepo}>
+          {REPO_URL}
+        </a>
+      </p>
     </div>
   );
 }

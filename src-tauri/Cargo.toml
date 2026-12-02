@@ -14,5 +14,6 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-opener = "2"
 ureq = { version = "3", features = ["json"] }
 dirs = "6"

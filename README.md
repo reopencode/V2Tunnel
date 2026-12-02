@@ -1,8 +1,8 @@
 # V2Tunnel
 
-A Windscribe-style desktop app for Linux that tunnels **all system traffic**
-through v2ray servers, using [sing-box](https://github.com/SagerNet/sing-box) in
-TUN mode. Apps need no proxy settings: TCP, UDP and DNS all go through the tunnel.
+A Linux desktop app that tunnels **all system traffic** through v2ray servers,
+using [sing-box](https://github.com/SagerNet/sing-box) in TUN mode. Apps need no
+proxy settings: TCP, UDP and DNS all go through the tunnel.
 
 ## Features
 

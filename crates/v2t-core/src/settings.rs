@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Windscribe-style "Proxy Settings": dial the server through this HTTP proxy.
+    /// Dial the v2ray server through this HTTP proxy.
     /// A copy of the selected entry from `saved_proxies`, or `None` for direct.
     pub upstream_proxy: Option<UpstreamProxy>,
     pub saved_proxies: Vec<UpstreamProxy>,
